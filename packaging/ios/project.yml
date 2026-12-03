@@ -1,0 +1,57 @@
+# Xcode project for the iPad/iPhone app. Generate the .xcodeproj with:
+#   cd packaging/ios && xcodegen generate
+# The Rust core is built by build-rust.sh before every Xcode build.
+name: Xtream
+options:
+  bundleIdPrefix: com.zyadmostafa
+  deploymentTarget:
+    iOS: "16.0"
+  createIntermediateGroups: true
+settings:
+  base:
+    CLANG_ENABLE_OBJC_ARC: YES
+    SWIFT_VERSION: "5.0"
+    TARGETED_DEVICE_FAMILY: "1,2"
+targets:
+  Xtream:
+    type: application
+    platform: iOS
+    sources:
+      - path: main.m
+      - path: Assets.xcassets
+        buildPhase: resources
+    info:
+      path: Info.plist
+    preBuildScripts:
+      - name: Build Rust core
+        script: |
+          "${SRCROOT}/build-rust.sh"
+        basedOnDependencyAnalysis: false
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: com.zyadmostafa.xtream
+        RUST_TARGET: aarch64-apple-ios
+        INFOPLIST_FILE: Info.plist
+        ASSETCATALOG_COMPILER_APPICON_NAME: AppIcon
+        GENERATE_INFOPLIST_FILE: NO
+        CODE_SIGN_STYLE: Automatic
+        # Linked against the static library build-rust.sh produces.
+        LIBRARY_SEARCH_PATHS: "$(PROJECT_TEMP_DIR)/rust/$(RUST_TARGET)/$(RUST_PROFILE)"
+        OTHER_LDFLAGS:
+          - -lxtream
+          - -lc++
+          - -framework Metal
+          - -framework Foundation
+          - -framework UIKit
+          - -framework ImageIO
+          - -framework CoreFoundation
+          - -framework CoreText
+          - -framework QuartzCore
+          - -framework CoreGraphics
+          - -framework Security
+          - -framework SystemConfiguration
+      configs:
+        Debug:
+          RUST_PROFILE: debug
+        Release:
+          RUST_PROFILE: release

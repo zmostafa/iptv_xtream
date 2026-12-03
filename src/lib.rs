@@ -1,6 +1,8 @@
 pub mod api;
 pub mod db;
 pub mod downloads;
+#[cfg(target_os = "ios")]
+pub mod ios;
 pub mod metadata;
 pub mod models;
 pub mod paths;
