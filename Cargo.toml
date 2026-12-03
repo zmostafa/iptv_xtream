@@ -37,6 +37,11 @@ reqwest = { version = "0.13.5", default-features = false, features = ["native-tl
 [target.'cfg(not(target_os = "ios"))'.dependencies]
 slint = { version = "1.19", default-features = false, features = ["std", "compat-1-2", "accessibility", "backend-winit", "renderer-femtovg"] }
 
+[target.'cfg(target_os = "macos")'.dependencies]
+objc2 = "0.5"
+objc2-app-kit = { version = "0.2", features = ["NSApplication", "NSImage"] }
+objc2-foundation = { version = "0.2", features = ["NSData"] }
+
 [target.'cfg(target_os = "ios")'.dependencies]
 slint = { version = "1.19", default-features = false, features = ["std", "compat-1-2", "accessibility", "backend-winit", "renderer-skia"] }
 

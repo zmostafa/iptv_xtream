@@ -5,6 +5,7 @@ mod cards;
 mod debug;
 mod details;
 mod discover;
+mod dock_icon;
 mod downloads_page;
 mod images;
 mod player;
@@ -23,6 +24,7 @@ pub fn run() -> Result<(), slint::PlatformError> {
     runtime::runtime();
 
     let ui = AppWindow::new()?;
+    dock_icon::set();
     let app = App::new(&ui);
     wire(&app, &ui);
     app.start();
