@@ -25,3 +25,6 @@ dist/
 
 # MobileVLCKit is downloaded by scripts/fetch-vlckit.sh
 packaging/ios/Frameworks/
+packaging/ios/build/
+packaging/ios/Payload/
+*.ipa

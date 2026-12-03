@@ -8,7 +8,8 @@ IPTV player for Xtream Codes providers, written in Rust with a [Slint](https://s
   TVmaze, Wikidata; no API keys): plot, cast, genres, episode titles, plots and thumbnails
 - Arabic and other right-to-left text, and search that ignores diacritics, hamza and
   taa-marbuta variants
-- Video plays inside the window (libmpv), or in an external `mpv` if you prefer
+- Video plays inside the window (libmpv), or in an external `mpv` if you prefer; on iPad and
+  iPhone it plays in a full-screen VLC player (MobileVLCKit)
 - Downloads with resume for offline viewing; the catalogue and artwork are cached too
 - Stremio addons: browse their catalogs, and stream through a debrid service with addons such as
   Torrentio
@@ -43,12 +44,87 @@ Settings.
 Linux also needs the usual windowing and font packages (Debian/Ubuntu:
 `sudo apt install pkg-config libssl-dev libfontconfig-dev libxkbcommon-dev libwayland-dev`).
 
+### Distributing (desktop)
+
+**macOS**: build an app bundle with the icon, so it shows up properly in Finder and the Dock:
+
+```sh
+./scripts/bundle-macos.sh                                   # → dist/Xtream.app
+ditto -c -k --keepParent dist/Xtream.app dist/Xtream-macos.zip   # to share it
+```
+
+The bundle is ad-hoc signed and links Homebrew's libmpv, so the Mac that runs it needs
+`brew install mpv`. Since it isn't notarized, the first start on another Mac needs right-click →
+**Open** (or `xattr -dr com.apple.quarantine Xtream.app`).
+
+**Linux**: `cargo build --release` and ship `target/release/xtream`; the machine running it needs
+libmpv (`libmpv2` on Debian/Ubuntu, `mpv-libs` on Fedora, `mpv` on Arch).
+
+### Building (iPad / iPhone)
+
+Requires a Mac with Xcode, and:
+
+```sh
+rustup target add aarch64-apple-ios aarch64-apple-ios-sim
+brew install xcodegen
+./scripts/fetch-vlckit.sh     # MobileVLCKit (~1 GB unpacked) into packaging/ios/Frameworks
+```
+
+In `packaging/ios/project.yml`, set `DEVELOPMENT_TEAM` to your own team ID (Xcode → Settings →
+Accounts → your Apple ID; a free Apple ID works) and give `PRODUCT_BUNDLE_IDENTIFIER` a name of your
+own (bundle IDs are unique per Apple account). Then generate the project:
+
+```sh
+cd packaging/ios && xcodegen generate
+open Xtream.xcodeproj
+```
+
+Pick your device or a simulator and press Run. Xcode's build step compiles the Rust core
+(`build-rust.sh`) into a static library. The first time on a device you also need to:
+
+- turn on **Settings → Privacy & Security → Developer Mode** on the iPad/iPhone, and
+- trust your certificate under **Settings → General → VPN & Device Management**.
+
+The same from the command line (the device ID is in `xcrun devicectl list devices`):
+
+```sh
+xcodebuild -project Xtream.xcodeproj -scheme Xtream -sdk iphoneos -configuration Release \
+  -destination "platform=iOS,id=<device id>" -allowProvisioningUpdates build
+xcrun devicectl device install app --device <device id> \
+  ~/Library/Developer/Xcode/DerivedData/Xtream-*/Build/Products/Release-iphoneos/Xtream.app
+```
+
+The app is landscape only. With a free Apple ID, apps installed this way stop opening after
+7 days; run it from Xcode again, or use AltStore (below), to renew.
+
+### Distributing (iPad / iPhone) with AltStore
+
+[AltStore](https://altstore.io) installs an `.ipa` with your own Apple ID and re-signs it every
+7 days in the background, so it works without a paid developer account. Build an unsigned `.ipa`:
+
+```sh
+cd packaging/ios
+xcodebuild -project Xtream.xcodeproj -scheme Xtream -configuration Release -sdk iphoneos \
+  -derivedDataPath build CODE_SIGNING_ALLOWED=NO build
+rm -rf Payload && mkdir Payload
+cp -R build/Build/Products/Release-iphoneos/Xtream.app Payload/
+zip -qry Xtream.ipa Payload
+```
+
+Copy `Xtream.ipa` to the device (AirDrop, Files) and open it in AltStore (**My Apps → +**).
+AltStore needs AltServer running on a computer on the same Wi-Fi to refresh the app.
+
+MobileVLCKit is LGPL v2.1: it ships as a separate dynamic framework inside the app, so it can be
+replaced; anyone you share the `.ipa` with is entitled to VLCKit's source
+([code.videolan.org/videolan/VLCKit](https://code.videolan.org/videolan/VLCKit)).
+
 ### Where data is stored
 
 | Platform | Folder |
 | --- | --- |
 | macOS | `~/Library/Application Support/xtream` |
 | Linux | `~/.local/share/xtream` |
+| iOS | the app's private `Library/Application Support/xtream` (removed with the app) |
 
 It holds the database (`db`), the artwork cache, downloads and the player's resume positions.
 Set `XTREAM_DATA_DIR` to use another folder. A `./iptv_cache` folder from older versions is
@@ -102,8 +178,18 @@ clicking through: `XTREAM_OPEN` (`movies`, `series:<category>:<id>`, `search:<te
 - [x] Downloads page: queue, progress, resume, delete; browsing from the local cache
 - [x] Stremio addons: catalogs, debrid streams played in the app
 - [x] Platform data folder, migrating the old `./iptv_cache`
-- [ ] Android build (Slint's Android backend; the HTTP client and player need mobile replacements)
-- [ ] iOS build
+- [x] iOS / iPadOS build: Xcode project generated by xcodegen, Skia on Metal, VLC player,
+      installable with a free Apple ID or AltStore
+- [ ] Android build:
+  - [ ] Slint's Android backend (`android-activity`), built with `cargo-apk` or `xbuild`
+  - [ ] Video player: libVLC for Android (same approach as iOS: a native full-screen player
+        behind `src/player/native.rs`), or hand the stream to an installed player with an intent
+  - [ ] TLS: reqwest's `native-tls` needs OpenSSL on Android; switch that target to `rustls`
+  - [ ] Data folder from the app's internal storage, downloads into app-specific external storage
+  - [ ] Landscape-only activity, launcher icon from `assets/icon`
+  - [ ] Signed `.apk` for sideloading
+- [ ] Mark the next episodes as watched when the iOS player moves through a season; resume
+      position in the iOS player
 
 The egui version is kept on branch `dev/v1.3`.
 
