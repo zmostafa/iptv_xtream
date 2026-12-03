@@ -236,7 +236,8 @@ component EpisodeItem inherits Rectangle {
     in property <int> download-state;
     in property <float> download-progress;
     property <bool> wide: root.width > 640px;
-    height: wide ? 118px : 96px;
+    // The row grows with its content, so long plots wrap instead of being cut off.
+    height: row.preferred-height;
     border-radius: 12px;
     background: touch.has-hover ? Theme.surface-2 : Theme.surface;
     animate background { duration: 120ms; }
@@ -250,11 +251,12 @@ component EpisodeItem inherits Rectangle {
             }
         }
     }
-    HorizontalLayout {
+    row := HorizontalLayout {
         padding: 10px;
         spacing: 14px;
         Rectangle {
-            width: (parent.height - 20px) * 16 / 9;
+            width: root.wide ? 168px : 120px;
+            height: self.width * 9 / 16;
             border-radius: 8px;
             clip: true;
             background: @linear-gradient(135deg, Theme.surface-3 0%, Theme.surface-2 100%);
@@ -288,6 +290,7 @@ component EpisodeItem inherits Rectangle {
             }
         }
         VerticalLayout {
+            horizontal-stretch: 1;
             spacing: 4px;
             alignment: center;
             HorizontalLayout {
@@ -322,8 +325,6 @@ component EpisodeItem inherits Rectangle {
                 color: Theme.text-dim;
                 font-size: 12px;
                 wrap: word-wrap;
-                overflow: elide;
-                height: min(self.preferred-height, 34px);
                 horizontal-alignment: start;
             }
             if root.download-state == 2: ProgressBar {
@@ -331,26 +332,33 @@ component EpisodeItem inherits Rectangle {
                 height: 4px;
             }
         }
+        // Fixed-width slots pinned to the right edge: the buttons keep the same x in every row.
         HorizontalLayout {
+            horizontal-stretch: 0;
             spacing: 4px;
-            alignment: center;
-            IconButton {
-                y: (parent.height - self.height) / 2;
-                icon: Icons.layers;
-                icon-size: 18px;
-                color: Theme.text-dim;
-                clicked => {
-                    Store.episode-sources(root.index);
+            VerticalLayout {
+                width: 40px;
+                alignment: center;
+                IconButton {
+                    icon: Icons.layers;
+                    icon-size: 18px;
+                    color: Theme.text-dim;
+                    clicked => {
+                        Store.episode-sources(root.index);
+                    }
                 }
             }
-            if root.available: IconButton {
-                y: (parent.height - self.height) / 2;
-                icon: root.download-state == 3 ? Icons.check-circle : Icons.download;
-                icon-size: 18px;
-                color: root.download-state == 3 ? Theme.green : root.download-state == 4 ? Theme.red : root.download-state > 0 ? Theme.accent : Theme.text-dim;
-                enabled: root.download-state == 0 || root.download-state == 4;
-                clicked => {
-                    Store.download-episode(root.index);
+            VerticalLayout {
+                width: 40px;
+                alignment: center;
+                if root.available: IconButton {
+                    icon: root.download-state == 3 ? Icons.check-circle : Icons.download;
+                    icon-size: 18px;
+                    color: root.download-state == 3 ? Theme.green : root.download-state == 4 ? Theme.red : root.download-state > 0 ? Theme.accent : Theme.text-dim;
+                    enabled: root.download-state == 0 || root.download-state == 4;
+                    clicked => {
+                        Store.download-episode(root.index);
+                    }
                 }
             }
         }
