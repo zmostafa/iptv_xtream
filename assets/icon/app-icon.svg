@@ -1,0 +1,29 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!-- Xtream app icon. This file is the master artwork. Regenerate the other formats with:
+     rsvg-convert -w 512 -h 512 app-icon.svg -o app-icon-512.png
+     rsvg-convert -w 1024 -h 1024 app-icon.svg -o app-icon-1024.png
+     then build AppIcon.icns with iconutil (from an .iconset folder) and app-icon.ico with PIL. -->
+<svg xmlns="http://www.w3.org/2000/svg" width="1024" height="1024" viewBox="0 0 1024 1024">
+  <defs>
+    <linearGradient id="bg" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0" stop-color="#8b5cf6"/>
+      <stop offset="1" stop-color="#3b82f6"/>
+    </linearGradient>
+    <radialGradient id="glow" cx="0.3" cy="0.2" r="0.8">
+      <stop offset="0" stop-color="#ffffff" stop-opacity="0.22"/>
+      <stop offset="1" stop-color="#ffffff" stop-opacity="0"/>
+    </radialGradient>
+    <filter id="shadow" x="-30%" y="-30%" width="160%" height="160%">
+      <feDropShadow dx="0" dy="14" stdDeviation="22" flood-color="#1e1b4b" flood-opacity="0.35"/>
+    </filter>
+  </defs>
+
+  <!-- Rounded tile on the Apple icon grid (824 px square, 100 px margin). -->
+  <rect x="100" y="100" width="824" height="824" rx="186" ry="186" fill="url(#bg)"/>
+  <rect x="100" y="100" width="824" height="824" rx="186" ry="186" fill="url(#glow)"/>
+
+  <!-- Play symbol: a rounded triangle, nudged right so it looks centred. -->
+  <path d="M 432 352 L 432 672 L 700 512 Z"
+        fill="#ffffff" stroke="#ffffff" stroke-width="44" stroke-linejoin="round"
+        filter="url(#shadow)"/>
+</svg>
