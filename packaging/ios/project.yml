@@ -20,8 +20,6 @@ targets:
       - path: main.m
       - path: Assets.xcassets
         buildPhase: resources
-    info:
-      path: Info.plist
     preBuildScripts:
       - name: Build Rust core
         script: |
@@ -31,6 +29,7 @@ targets:
       base:
         PRODUCT_BUNDLE_IDENTIFIER: com.zyadmostafa.xtream
         RUST_TARGET: aarch64-apple-ios
+        "RUST_TARGET[sdk=iphonesimulator*]": aarch64-apple-ios-sim
         INFOPLIST_FILE: Info.plist
         ASSETCATALOG_COMPILER_APPICON_NAME: AppIcon
         GENERATE_INFOPLIST_FILE: NO

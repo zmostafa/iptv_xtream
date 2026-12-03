@@ -165,6 +165,7 @@
 				PRODUCT_BUNDLE_IDENTIFIER = com.zyadmostafa.xtream;
 				RUST_PROFILE = debug;
 				RUST_TARGET = "aarch64-apple-ios";
+				"RUST_TARGET[sdk=iphonesimulator*]" = "aarch64-apple-ios-sim";
 				SDKROOT = iphoneos;
 				TARGETED_DEVICE_FAMILY = "1,2";
 			};
@@ -321,6 +322,7 @@
 				PRODUCT_BUNDLE_IDENTIFIER = com.zyadmostafa.xtream;
 				RUST_PROFILE = release;
 				RUST_TARGET = "aarch64-apple-ios";
+				"RUST_TARGET[sdk=iphonesimulator*]" = "aarch64-apple-ios-sim";
 				SDKROOT = iphoneos;
 				TARGETED_DEVICE_FAMILY = "1,2";
 			};
