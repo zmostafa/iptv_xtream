@@ -29,11 +29,14 @@ export component DownloadsPage inherits Rectangle {
             padding: 60px;
             spacing: 12px;
             alignment: center;
-            Icon {
-                x: (parent.width - self.width) / 2;
-                path: Icons.download;
-                size: 56px;
-                color: Theme.accent;
+            // A fixed-size icon would cap the column's width; centre it in its own row.
+            HorizontalLayout {
+                alignment: center;
+                Icon {
+                    path: Icons.download;
+                    size: 56px;
+                    color: Theme.accent;
+                }
             }
             Text {
                 text: "No downloads yet";

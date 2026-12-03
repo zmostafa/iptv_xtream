@@ -66,10 +66,15 @@ component CategoryList inherits Rectangle {
     }
 }
 
+// Fits as many columns of at least `Theme.card-min-width` as the width allows, then widens the
+// cards so each row fills the width exactly, whatever the screen size.
 export component PosterGrid inherits Rectangle {
-    property <length> gap: 18px;
+    property <length> gap: Theme.compact ? 12px : 16px;
     property <length> pad: Theme.compact ? 14px : 24px;
-    out property <int> columns: max(1, floor((self.width - 2 * pad + gap) / (Theme.card-width + gap)));
+    // Room for the list's scroll bar.
+    property <length> usable: self.width - 2 * pad - 6px;
+    out property <int> columns: max(1, floor((usable + gap) / (Theme.card-min-width + gap)));
+    property <length> card-width: (usable - (columns - 1) * gap) / columns;
     changed columns => {
         Store.set-columns(self.columns);
     }
@@ -86,6 +91,7 @@ export component PosterGrid inherits Rectangle {
             alignment: start;
             for card in row.cards: PosterCard {
                 card: card;
+                card-width: root.card-width;
                 landscape: Store.grid-landscape;
                 clicked => {
                     Store.open-card(card);
@@ -98,7 +104,8 @@ export component PosterGrid inherits Rectangle {
 export component BrowsePage inherits Rectangle {
     HorizontalLayout {
         if !Theme.compact: CategoryList {
-            width: 260px;
+            // Narrower on tablets so the posters get more room.
+            width: root.width < 1000px ? 210px : 260px;
         }
         VerticalLayout {
             HorizontalLayout {
@@ -162,11 +169,14 @@ export component BrowsePage inherits Rectangle {
             if Store.grid-count == 0: VerticalLayout {
                 alignment: center;
                 spacing: 10px;
-                Icon {
-                    x: (parent.width - self.width) / 2;
-                    path: Icons.search;
-                    size: 48px;
-                    color: Theme.text-faint;
+                // A fixed-size icon would cap the column's width; centre it in its own row.
+                HorizontalLayout {
+                    alignment: center;
+                    Icon {
+                        path: Icons.search;
+                        size: 48px;
+                        color: Theme.text-faint;
+                    }
                 }
                 Text {
                     text: "Nothing to show here";

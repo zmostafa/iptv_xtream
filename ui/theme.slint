@@ -22,6 +22,8 @@ export global Theme {
     // Phones and narrow windows get the compact layout (icon rail, smaller posters).
     in-out property <bool> compact: false;
     out property <length> card-width: compact ? 116px : 152px;
+    // Poster grids stretch cards from this width up to fill each row.
+    out property <length> card-min-width: compact ? 104px : 128px;
 }
 
 // Material Design icon paths (24×24 viewbox).
