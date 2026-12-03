@@ -116,7 +116,7 @@ impl App {
         let api = Xtream::new(db.credentials());
         super::images::set_panel(api.clone());
 
-        let downloads = Downloads::new(api.client().clone(), db.clone(), &paths::downloads_dir(), || {
+        let downloads = Downloads::new(crate::api::download_client(), db.clone(), &paths::downloads_dir(), || {
             let _ = slint::invoke_from_event_loop(|| with_app(|app| app.downloads_changed()));
         });
 

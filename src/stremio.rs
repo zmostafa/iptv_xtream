@@ -7,8 +7,6 @@
 //! Addon URLs can embed a debrid API key, so they are never logged.
 
 use crate::models::de;
-use isahc::config::Configurable;
-use isahc::{AsyncReadResponseExt, HttpClient};
 use serde::de::DeserializeOwned;
 use serde::{Deserialize, Serialize};
 use std::time::Duration;
@@ -340,7 +338,7 @@ struct StreamsResponse {
 
 #[derive(Clone)]
 pub struct Stremio {
-    client: HttpClient,
+    client: reqwest::Client,
 }
 
 impl Default for Stremio {
@@ -351,22 +349,22 @@ impl Default for Stremio {
 
 impl Stremio {
     pub fn new() -> Self {
-        let client = HttpClient::builder()
-            .redirect_policy(isahc::config::RedirectPolicy::Follow)
+        let client = reqwest::Client::builder()
             .connect_timeout(Duration::from_secs(15))
             // Stream addons resolve debrid links on request; that can take a while.
             .timeout(Duration::from_secs(60))
-            .max_connections_per_host(4)
-            .default_header("User-Agent", "Mozilla/5.0 (xtream-player)")
+            .pool_max_idle_per_host(4)
+            .user_agent("Mozilla/5.0 (xtream-player)")
             .build()
             .expect("Failed to build HTTP client");
         Stremio { client }
     }
 
     async fn get<T: DeserializeOwned>(&self, url: &str) -> Result<T> {
-        let mut response = self
+        let response = self
             .client
-            .get_async(url)
+            .get(url)
+            .send()
             .await
             .map_err(|e| StremioError(format!("Network error: {e}")))?;
         let status = response.status();

@@ -1,7 +1,5 @@
 use crate::api::error::ApiError;
 use crate::models::{AccountInfo, Category, LiveStream, Movie, MovieDetails, Series, SeriesInfo};
-use isahc::config::{Configurable, RedirectPolicy};
-use isahc::{AsyncReadResponseExt, HttpClient};
 use serde::de::DeserializeOwned;
 use serde::{Deserialize, Serialize};
 use std::sync::Arc;
@@ -43,7 +41,7 @@ struct Gate {
 
 #[derive(Clone)]
 pub struct Xtream {
-    client: HttpClient,
+    client: reqwest::Client,
     creds: Credentials,
     /// Serializes requests to the panel (one in flight at a time).
     gate: Arc<tokio::sync::Mutex<Gate>>,
@@ -124,7 +122,7 @@ impl Xtream {
         Err(last_error)
     }
 
-    pub fn client(&self) -> &HttpClient {
+    pub fn client(&self) -> &reqwest::Client {
         &self.client
     }
 
@@ -254,39 +252,63 @@ pub fn parse_list<T: DeserializeOwned>(value: serde_json::Value) -> Result<(Vec<
     Ok((items, skipped))
 }
 
-pub fn http_client() -> HttpClient {
-    HttpClient::builder()
-        .redirect_policy(RedirectPolicy::Follow)
+/// Blocking client for the download threads. Downloads are long, so there's no total timeout
+/// (the blocking default is 30 seconds, which would cut off large files).
+pub fn download_client() -> reqwest::blocking::Client {
+    reqwest::blocking::Client::builder()
+        .connect_timeout(Duration::from_secs(15))
+        .timeout(None)
+        .user_agent("Mozilla/5.0 (xtream-player)")
+        .build()
+        .expect("Failed to build download client")
+}
+
+/// Shared settings for every async HTTP client in the app.
+pub fn http_client() -> reqwest::Client {
+    reqwest::Client::builder()
         .connect_timeout(Duration::from_secs(15))
         .tcp_keepalive(Duration::from_secs(30))
-        .max_connections_per_host(16)
+        .pool_max_idle_per_host(16)
         // Many panels reject requests without a browser-like user agent.
-        .default_header("User-Agent", "Mozilla/5.0 (xtream-player)")
+        .user_agent("Mozilla/5.0 (xtream-player)")
         .build()
         .expect("Failed to build HTTP client")
 }
 
-async fn fetch_bytes(client: &HttpClient, url: &str) -> Result<Vec<u8>, ApiError> {
-    let mut response = client
-        .get_async(url)
+/// Joins an error and its sources, so the real cause (DNS, TLS, proxy...) reaches the log.
+fn error_chain(err: &dyn std::error::Error) -> String {
+    let mut text = err.to_string();
+    let mut source = err.source();
+    while let Some(cause) = source {
+        text.push_str(&format!(": {cause}"));
+        source = cause.source();
+    }
+    text
+}
+
+async fn fetch_bytes(client: &reqwest::Client, url: &str) -> Result<Vec<u8>, ApiError> {
+    let response = client
+        .get(url)
+        .send()
         .await
-        .map_err(|e| ApiError::NetworkError(e.to_string()))?;
-    let status = response.status();
+        .map_err(|e| ApiError::NetworkError(error_chain(&e)))?;
+    let status = response.status().as_u16();
     if status == 401 || status == 403 {
         return Err(ApiError::AuthenticationFailed);
     }
-    if matches!(status.as_u16(), 429 | 469 | 503) {
+    if matches!(status, 429 | 469 | 503) {
         return Err(ApiError::RateLimited);
     }
-    if !status.is_success() {
+    if !(200..300).contains(&status) {
         return Err(ApiError::NetworkError(format!("HTTP {status}")));
     }
     response
         .bytes()
         .await
+        .map(|b| b.to_vec())
         .map_err(|e| ApiError::NetworkError(e.to_string()))
 }
 
-pub async fn fetch_image(client: &HttpClient, url: &str) -> Result<Vec<u8>, ApiError> {
+pub async fn fetch_image(client: &reqwest::Client, url: &str) -> Result<Vec<u8>, ApiError> {
     fetch_bytes(client, url).await
 }

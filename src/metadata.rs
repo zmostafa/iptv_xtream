@@ -10,8 +10,6 @@ use crate::db::Database;
 use crate::models::display;
 use crate::search::normalize;
 use crate::stremio::{encode, Meta, MetaPreview, Video};
-use isahc::config::Configurable;
-use isahc::{AsyncReadResponseExt, HttpClient};
 use serde::de::DeserializeOwned;
 use serde::{Deserialize, Serialize};
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
@@ -49,19 +47,18 @@ fn now_secs() -> u64 {
 
 #[derive(Clone)]
 pub struct Metadata {
-    client: HttpClient,
+    client: reqwest::Client,
     db: Database,
 }
 
 impl Metadata {
     pub fn new(db: Database) -> Self {
-        let client = HttpClient::builder()
-            .redirect_policy(isahc::config::RedirectPolicy::Follow)
+        let client = reqwest::Client::builder()
             .connect_timeout(Duration::from_secs(10))
             .timeout(Duration::from_secs(30))
-            .max_connections_per_host(4)
+            .pool_max_idle_per_host(4)
             // Wikidata asks clients to identify themselves.
-            .default_header("User-Agent", "xtream-player/0.4 (https://github.com/zyadmostafa/iptv_xtream)")
+            .user_agent("xtream-player/0.4 (https://github.com/zyadmostafa/iptv_xtream)")
             .build()
             .expect("Failed to build HTTP client");
         Metadata { client, db }
@@ -121,7 +118,7 @@ impl Metadata {
     }
 
     async fn get<T: DeserializeOwned>(&self, url: &str) -> Option<T> {
-        let mut response = match self.client.get_async(url).await {
+        let response = match self.client.get(url).send().await {
             Ok(r) => r,
             Err(err) => {
                 log::debug!("[META] {err}");

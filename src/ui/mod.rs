@@ -19,7 +19,7 @@ use slint::ComponentHandle;
 use std::rc::Rc;
 
 pub fn run() -> Result<(), slint::PlatformError> {
-    env_logger::Builder::from_env(env_logger::Env::default().default_filter_or("info,sled=warn,isahc=warn")).init();
+    env_logger::Builder::from_env(env_logger::Env::default().default_filter_or("info,sled=warn,reqwest=warn")).init();
     runtime::runtime();
 
     let ui = AppWindow::new()?;

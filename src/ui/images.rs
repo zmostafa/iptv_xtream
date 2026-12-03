@@ -7,7 +7,6 @@
 use super::runtime;
 use crate::api::{fetch_image, Xtream};
 use crate::db::ImageCache;
-use isahc::HttpClient;
 use slint::{Image, Rgba8Pixel, SharedPixelBuffer};
 use std::cell::RefCell;
 use std::collections::{HashMap, HashSet};
@@ -37,7 +36,7 @@ const MAX_BYTES: usize = 320 * 1024 * 1024;
 
 struct Loader {
     cache: ImageCache,
-    client: HttpClient,
+    client: reqwest::Client,
     downloads: Arc<Semaphore>,
 }
 
@@ -60,7 +59,7 @@ thread_local! {
     static STORE: RefCell<Store> = RefCell::new(Store::default());
 }
 
-pub fn init(cache: ImageCache, client: HttpClient) {
+pub fn init(cache: ImageCache, client: reqwest::Client) {
     let _ = LOADER.set(Loader {
         cache,
         client,

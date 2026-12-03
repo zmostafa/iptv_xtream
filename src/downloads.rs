@@ -1,6 +1,4 @@
 use crate::db::Database;
-use isahc::config::Configurable;
-use isahc::{HttpClient, Request};
 use std::collections::BTreeMap;
 use std::io::{Read, Write};
 use std::path::{Path, PathBuf};
@@ -88,7 +86,7 @@ pub struct Downloads {
     jobs: Arc<Mutex<BTreeMap<u32, Arc<Job>>>>,
     order: Arc<Mutex<Vec<u32>>>,
     slot: Arc<Mutex<()>>,
-    client: HttpClient,
+    client: reqwest::blocking::Client,
     db: Database,
     dir: PathBuf,
     notify: Notify,
@@ -96,7 +94,7 @@ pub struct Downloads {
 
 impl Downloads {
     /// `notify` is called (from download threads) whenever progress or state changes.
-    pub fn new(client: HttpClient, db: Database, dir: &Path, notify: impl Fn() + Send + Sync + 'static) -> Self {
+    pub fn new(client: reqwest::blocking::Client, db: Database, dir: &Path, notify: impl Fn() + Send + Sync + 'static) -> Self {
         Downloads {
             jobs: Default::default(),
             order: Default::default(),
@@ -232,15 +230,11 @@ impl Downloads {
         let partial = target.with_extension("part");
         let existing = std::fs::metadata(&partial).map(|m| m.len()).unwrap_or(0);
 
-        let mut request = Request::get(url);
+        let mut request = self.client.get(url);
         if existing > 0 {
             request = request.header("Range", format!("bytes={existing}-"));
         }
-        let request = request
-            .redirect_policy(isahc::config::RedirectPolicy::Follow)
-            .body(())
-            .map_err(|e| e.to_string())?;
-        let response = self.client.send(request).map_err(|e| e.to_string())?;
+        let response = request.send().map_err(|e| e.to_string())?;
         let status = response.status();
         if status.as_u16() == 416 && existing > 0 {
             // The partial file is already complete.
@@ -250,7 +244,7 @@ impl Downloads {
             return Err(format!("HTTP {status}"));
         }
         let resumed = status.as_u16() == 206;
-        let length = response.body().len().unwrap_or(0);
+        let length = response.content_length().unwrap_or(0);
         let start = if resumed { existing } else { 0 };
         download.received.store(start, Ordering::Relaxed);
         download
@@ -264,7 +258,7 @@ impl Downloads {
             .truncate(!resumed)
             .open(&partial)
             .map_err(|e| e.to_string())?;
-        let mut body = response.into_body();
+        let mut body = response;
         let mut buffer = vec![0u8; 256 * 1024];
         let mut last_reported = 0u64;
         loop {
@@ -315,5 +309,91 @@ pub fn format_size(bytes: u64) -> String {
         format!("{value:.1} {}", UNITS[unit])
     } else {
         format!("{value:.0} {}", UNITS[unit])
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::io::{BufRead, BufReader};
+    use std::net::TcpListener;
+
+    /// Serves `body` once on a local port. Honors a `Range: bytes=N-` header with a 206.
+    fn serve_once(body: Vec<u8>) -> String {
+        let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+        let addr = listener.local_addr().unwrap();
+        std::thread::spawn(move || {
+            let (mut stream, _) = listener.accept().unwrap();
+            let mut reader = BufReader::new(stream.try_clone().unwrap());
+            let mut range_start = None;
+            loop {
+                let mut line = String::new();
+                reader.read_line(&mut line).unwrap();
+                if line == "\r\n" || line.is_empty() {
+                    break;
+                }
+                if let Some(v) = line.to_ascii_lowercase().strip_prefix("range: bytes=") {
+                    range_start = v.trim().trim_end_matches('-').parse::<usize>().ok();
+                }
+            }
+            let (status, payload) = match range_start {
+                Some(start) => ("206 Partial Content", &body[start..]),
+                None => ("200 OK", &body[..]),
+            };
+            let head = format!(
+                "HTTP/1.1 {status}\r\nContent-Length: {}\r\nConnection: close\r\n\r\n",
+                payload.len()
+            );
+            stream.write_all(head.as_bytes()).unwrap();
+            stream.write_all(payload).unwrap();
+        });
+        format!("http://{addr}/video.mp4")
+    }
+
+    fn downloads_in(dir: &Path) -> Downloads {
+        let db = Database::new(&dir.join("db"));
+        let client = crate::api::download_client();
+        Downloads::new(client, db, &dir.join("downloads"), || {})
+    }
+
+    fn scratch_dir(name: &str) -> PathBuf {
+        let dir = std::env::temp_dir().join(format!("xtream_dl_test_{name}_{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        dir
+    }
+
+    #[test]
+    fn downloads_whole_file() {
+        let body: Vec<u8> = (0..700_000u32).map(|i| (i % 251) as u8).collect();
+        let url = serve_once(body.clone());
+        let dir = scratch_dir("whole");
+        let downloads = downloads_in(&dir);
+        let target = dir.join("video.mp4");
+
+        let download = Download::new("video");
+        downloads.run(&url, &target, &download).unwrap();
+
+        assert_eq!(std::fs::read(&target).unwrap(), body);
+        assert!(!target.with_extension("part").exists());
+        assert_eq!(download.received(), body.len() as u64);
+        assert_eq!(download.total(), body.len() as u64);
+    }
+
+    #[test]
+    fn resumes_from_partial_file() {
+        let body: Vec<u8> = (0..300_000u32).map(|i| (i % 199) as u8).collect();
+        let url = serve_once(body.clone());
+        let dir = scratch_dir("resume");
+        let downloads = downloads_in(&dir);
+        let target = dir.join("video.mp4");
+        std::fs::create_dir_all(&dir).unwrap();
+        std::fs::write(target.with_extension("part"), &body[..100_000]).unwrap();
+
+        let download = Download::new("video");
+        downloads.run(&url, &target, &download).unwrap();
+
+        assert_eq!(std::fs::read(&target).unwrap(), body);
+        assert_eq!(download.total(), body.len() as u64);
     }
 }
