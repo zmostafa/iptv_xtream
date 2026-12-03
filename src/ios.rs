@@ -16,10 +16,21 @@ pub unsafe extern "C" fn xtream_ios_main(data_dir: *const c_char) -> i32 {
         let dir = CStr::from_ptr(data_dir).to_string_lossy().into_owned();
         crate::paths::set_data_dir(PathBuf::from(dir));
     }
+    // stderr goes nowhere on iOS, so keep the last failure where it can be read back.
+    std::panic::set_hook(Box::new(|info| {
+        use std::io::Write;
+        if let Ok(mut file) = std::fs::OpenOptions::new()
+            .create(true)
+            .append(true)
+            .open(crate::paths::data_dir().join("last-crash.txt"))
+        {
+            let _ = writeln!(file, "{info}\n{}", std::backtrace::Backtrace::force_capture());
+        }
+    }));
     match crate::ui::run() {
         Ok(()) => 0,
         Err(err) => {
-            eprintln!("xtream: {err}");
+            let _ = std::fs::write(crate::paths::data_dir().join("last-crash.txt"), format!("{err}"));
             1
         }
     }
