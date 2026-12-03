@@ -1,0 +1,575 @@
+// Native video player for iOS, built on MobileVLCKit.
+//
+// Rust calls the C functions at the bottom (src/player/native.rs). The player is a full-screen
+// view controller with its own controls, so Slint draws nothing while a video plays.
+
+#import <AVFoundation/AVFoundation.h>
+#import <MobileVLCKit/MobileVLCKit.h>
+#import <UIKit/UIKit.h>
+
+static NSString *FormatTime(int milliseconds) {
+    int total = MAX(milliseconds, 0) / 1000;
+    int h = total / 3600, m = (total / 60) % 60, s = total % 60;
+    return h > 0 ? [NSString stringWithFormat:@"%d:%02d:%02d", h, m, s]
+                 : [NSString stringWithFormat:@"%02d:%02d", m, s];
+}
+
+static UIButton *SymbolButton(NSString *symbol, CGFloat pointSize) {
+    UIButton *button = [UIButton buttonWithType:UIButtonTypeSystem];
+    UIImageSymbolConfiguration *config =
+        [UIImageSymbolConfiguration configurationWithPointSize:pointSize weight:UIImageSymbolWeightSemibold];
+    [button setImage:[UIImage systemImageNamed:symbol withConfiguration:config] forState:UIControlStateNormal];
+    button.tintColor = UIColor.whiteColor;
+    button.translatesAutoresizingMaskIntoConstraints = NO;
+    return button;
+}
+
+static UILabel *TimeLabel(void) {
+    UILabel *label = [[UILabel alloc] init];
+    label.textColor = UIColor.whiteColor;
+    label.font = [UIFont monospacedDigitSystemFontOfSize:13 weight:UIFontWeightMedium];
+    label.translatesAutoresizingMaskIntoConstraints = NO;
+    return label;
+}
+
+@interface XtreamPlayerViewController : UIViewController <VLCMediaPlayerDelegate>
+- (void)loadRequest:(NSDictionary *)request;
+- (void)closePlayer;
+@end
+
+// The player that is on screen, if any. Only touched on the main thread.
+static XtreamPlayerViewController *gPlayerRef;
+
+@implementation XtreamPlayerViewController {
+    VLCMediaPlayer *_player;
+    UIView *_videoView;
+    UIView *_controls;
+    UILabel *_titleLabel;
+    UILabel *_statusLabel;
+    UILabel *_elapsedLabel;
+    UILabel *_remainingLabel;
+    UILabel *_liveLabel;
+    UISlider *_slider;
+    UIButton *_playButton;
+    UIButton *_backButton;
+    UIButton *_forwardButton;
+    UIButton *_previousButton;
+    UIButton *_nextButton;
+    UIActivityIndicatorView *_spinner;
+    NSTimer *_ticker;
+    NSTimer *_hideTimer;
+
+    NSString *_heading;
+    NSArray<NSDictionary *> *_items;
+    NSInteger _index;
+    BOOL _live;
+    BOOL _scrubbing;
+    BOOL _controlsVisible;
+    BOOL _started;
+}
+
+- (void)loadRequest:(NSDictionary *)request {
+    _heading = [request[@"title"] isKindOfClass:NSString.class] ? request[@"title"] : @"";
+    _items = [request[@"items"] isKindOfClass:NSArray.class] ? request[@"items"] : @[];
+    _index = MAX(0, MIN([request[@"start"] integerValue], (NSInteger)_items.count - 1));
+    _live = [request[@"live"] boolValue];
+    if (self.isViewLoaded) {
+        [self startCurrentItem];
+    }
+}
+
+#pragma mark - View
+
+- (void)viewDidLoad {
+    [super viewDidLoad];
+    self.view.backgroundColor = UIColor.blackColor;
+
+    AVAudioSession *session = AVAudioSession.sharedInstance;
+    [session setCategory:AVAudioSessionCategoryPlayback mode:AVAudioSessionModeMoviePlayback options:0 error:nil];
+    [session setActive:YES error:nil];
+
+    _videoView = [[UIView alloc] initWithFrame:self.view.bounds];
+    _videoView.autoresizingMask = UIViewAutoresizingFlexibleWidth | UIViewAutoresizingFlexibleHeight;
+    [self.view addSubview:_videoView];
+    [_videoView addGestureRecognizer:[[UITapGestureRecognizer alloc] initWithTarget:self action:@selector(toggleControls)]];
+
+    _player = [[VLCMediaPlayer alloc] init];
+    _player.delegate = self;
+    _player.drawable = _videoView;
+
+    [self buildControls];
+    _spinner = [[UIActivityIndicatorView alloc] initWithActivityIndicatorStyle:UIActivityIndicatorViewStyleLarge];
+    _spinner.color = UIColor.whiteColor;
+    _spinner.translatesAutoresizingMaskIntoConstraints = NO;
+    _spinner.hidesWhenStopped = YES;
+    [self.view addSubview:_spinner];
+    [NSLayoutConstraint activateConstraints:@[
+        [_spinner.centerXAnchor constraintEqualToAnchor:self.view.centerXAnchor],
+        [_spinner.centerYAnchor constraintEqualToAnchor:self.view.centerYAnchor],
+    ]];
+
+    _statusLabel = [[UILabel alloc] init];
+    _statusLabel.textColor = UIColor.whiteColor;
+    _statusLabel.textAlignment = NSTextAlignmentCenter;
+    _statusLabel.numberOfLines = 0;
+    _statusLabel.translatesAutoresizingMaskIntoConstraints = NO;
+    [self.view addSubview:_statusLabel];
+    [NSLayoutConstraint activateConstraints:@[
+        [_statusLabel.centerXAnchor constraintEqualToAnchor:self.view.centerXAnchor],
+        [_statusLabel.centerYAnchor constraintEqualToAnchor:self.view.centerYAnchor constant:60],
+        [_statusLabel.widthAnchor constraintLessThanOrEqualToAnchor:self.view.widthAnchor multiplier:0.8],
+    ]];
+
+    _controlsVisible = YES;
+    _ticker = [NSTimer scheduledTimerWithTimeInterval:0.5 target:self selector:@selector(tick) userInfo:nil repeats:YES];
+    [self startCurrentItem];
+}
+
+- (void)buildControls {
+    _controls = [[UIView alloc] init];
+    _controls.translatesAutoresizingMaskIntoConstraints = NO;
+    [self.view addSubview:_controls];
+    [NSLayoutConstraint activateConstraints:@[
+        [_controls.leadingAnchor constraintEqualToAnchor:self.view.leadingAnchor],
+        [_controls.trailingAnchor constraintEqualToAnchor:self.view.trailingAnchor],
+        [_controls.topAnchor constraintEqualToAnchor:self.view.topAnchor],
+        [_controls.bottomAnchor constraintEqualToAnchor:self.view.bottomAnchor],
+    ]];
+
+    UIColor *scrim = [UIColor colorWithWhite:0 alpha:0.55];
+    UIView *topBar = [[UIView alloc] init];
+    topBar.backgroundColor = scrim;
+    topBar.translatesAutoresizingMaskIntoConstraints = NO;
+    UIView *bottomBar = [[UIView alloc] init];
+    bottomBar.backgroundColor = scrim;
+    bottomBar.translatesAutoresizingMaskIntoConstraints = NO;
+    [_controls addSubview:topBar];
+    [_controls addSubview:bottomBar];
+
+    UILayoutGuide *safe = _controls.safeAreaLayoutGuide;
+
+    // Top bar: close button and title.
+    UIButton *close = SymbolButton(@"xmark", 20);
+    [close addTarget:self action:@selector(closePlayer) forControlEvents:UIControlEventTouchUpInside];
+    _titleLabel = [[UILabel alloc] init];
+    _titleLabel.textColor = UIColor.whiteColor;
+    _titleLabel.font = [UIFont systemFontOfSize:17 weight:UIFontWeightSemibold];
+    _titleLabel.translatesAutoresizingMaskIntoConstraints = NO;
+    UIButton *tracks = SymbolButton(@"captions.bubble", 22);
+    tracks.showsMenuAsPrimaryAction = YES;
+    __weak XtreamPlayerViewController *weakSelf = self;
+    tracks.menu = [UIMenu menuWithChildren:@[
+        [UIDeferredMenuElement elementWithUncachedProvider:^(void (^completion)(NSArray<UIMenuElement *> *)) {
+            completion([weakSelf trackMenuElements]);
+        }],
+    ]];
+    [topBar addSubview:close];
+    [topBar addSubview:_titleLabel];
+    [topBar addSubview:tracks];
+    [NSLayoutConstraint activateConstraints:@[
+        [topBar.leadingAnchor constraintEqualToAnchor:_controls.leadingAnchor],
+        [topBar.trailingAnchor constraintEqualToAnchor:_controls.trailingAnchor],
+        [topBar.topAnchor constraintEqualToAnchor:_controls.topAnchor],
+        [topBar.bottomAnchor constraintEqualToAnchor:safe.topAnchor constant:52],
+        [close.leadingAnchor constraintEqualToAnchor:safe.leadingAnchor constant:8],
+        [close.bottomAnchor constraintEqualToAnchor:topBar.bottomAnchor constant:-4],
+        [close.widthAnchor constraintEqualToConstant:44],
+        [close.heightAnchor constraintEqualToConstant:44],
+        [_titleLabel.leadingAnchor constraintEqualToAnchor:close.trailingAnchor constant:4],
+        [_titleLabel.trailingAnchor constraintEqualToAnchor:tracks.leadingAnchor constant:-8],
+        [_titleLabel.centerYAnchor constraintEqualToAnchor:close.centerYAnchor],
+        [tracks.trailingAnchor constraintEqualToAnchor:safe.trailingAnchor constant:-8],
+        [tracks.centerYAnchor constraintEqualToAnchor:close.centerYAnchor],
+        [tracks.widthAnchor constraintEqualToConstant:44],
+        [tracks.heightAnchor constraintEqualToConstant:44],
+    ]];
+
+    // Bottom bar: seek slider with times, then the transport buttons.
+    _elapsedLabel = TimeLabel();
+    _remainingLabel = TimeLabel();
+    _remainingLabel.textAlignment = NSTextAlignmentRight;
+    _liveLabel = TimeLabel();
+    _liveLabel.text = @"LIVE";
+    _liveLabel.textColor = [UIColor colorWithRed:1 green:0.35 blue:0.45 alpha:1];
+    _liveLabel.hidden = YES;
+    _slider = [[UISlider alloc] init];
+    _slider.translatesAutoresizingMaskIntoConstraints = NO;
+    _slider.tintColor = [UIColor colorWithRed:0.55 green:0.4 blue:0.98 alpha:1];
+    [_slider addTarget:self action:@selector(scrubBegan) forControlEvents:UIControlEventTouchDown];
+    [_slider addTarget:self action:@selector(scrubMoved) forControlEvents:UIControlEventValueChanged];
+    [_slider addTarget:self action:@selector(scrubEnded)
+        forControlEvents:UIControlEventTouchUpInside | UIControlEventTouchUpOutside | UIControlEventTouchCancel];
+
+    _previousButton = SymbolButton(@"backward.end.fill", 22);
+    _backButton = SymbolButton(@"gobackward.10", 28);
+    _playButton = SymbolButton(@"pause.fill", 38);
+    _forwardButton = SymbolButton(@"goforward.10", 28);
+    _nextButton = SymbolButton(@"forward.end.fill", 22);
+    [_previousButton addTarget:self action:@selector(previousItem) forControlEvents:UIControlEventTouchUpInside];
+    [_backButton addTarget:self action:@selector(jumpBack) forControlEvents:UIControlEventTouchUpInside];
+    [_playButton addTarget:self action:@selector(togglePlay) forControlEvents:UIControlEventTouchUpInside];
+    [_forwardButton addTarget:self action:@selector(jumpForward) forControlEvents:UIControlEventTouchUpInside];
+    [_nextButton addTarget:self action:@selector(nextItem) forControlEvents:UIControlEventTouchUpInside];
+
+    UIStackView *transport = [[UIStackView alloc] initWithArrangedSubviews:@[
+        _previousButton, _backButton, _playButton, _forwardButton, _nextButton ]];
+    transport.axis = UILayoutConstraintAxisHorizontal;
+    transport.alignment = UIStackViewAlignmentCenter;
+    transport.distribution = UIStackViewDistributionEqualSpacing;
+    transport.spacing = 24;
+    transport.translatesAutoresizingMaskIntoConstraints = NO;
+
+    [bottomBar addSubview:_slider];
+    [bottomBar addSubview:_elapsedLabel];
+    [bottomBar addSubview:_remainingLabel];
+    [bottomBar addSubview:_liveLabel];
+    [bottomBar addSubview:transport];
+    [NSLayoutConstraint activateConstraints:@[
+        [bottomBar.leadingAnchor constraintEqualToAnchor:_controls.leadingAnchor],
+        [bottomBar.trailingAnchor constraintEqualToAnchor:_controls.trailingAnchor],
+        [bottomBar.bottomAnchor constraintEqualToAnchor:_controls.bottomAnchor],
+        [bottomBar.topAnchor constraintEqualToAnchor:transport.topAnchor constant:-86],
+        [_slider.leadingAnchor constraintEqualToAnchor:safe.leadingAnchor constant:20],
+        [_slider.trailingAnchor constraintEqualToAnchor:safe.trailingAnchor constant:-20],
+        [_slider.topAnchor constraintEqualToAnchor:bottomBar.topAnchor constant:14],
+        [_elapsedLabel.leadingAnchor constraintEqualToAnchor:_slider.leadingAnchor],
+        [_elapsedLabel.topAnchor constraintEqualToAnchor:_slider.bottomAnchor constant:6],
+        [_remainingLabel.trailingAnchor constraintEqualToAnchor:_slider.trailingAnchor],
+        [_remainingLabel.topAnchor constraintEqualToAnchor:_slider.bottomAnchor constant:6],
+        [_liveLabel.leadingAnchor constraintEqualToAnchor:_slider.leadingAnchor],
+        [_liveLabel.topAnchor constraintEqualToAnchor:_slider.bottomAnchor constant:6],
+        [transport.centerXAnchor constraintEqualToAnchor:safe.centerXAnchor],
+        [transport.bottomAnchor constraintEqualToAnchor:safe.bottomAnchor constant:-12],
+        [transport.widthAnchor constraintLessThanOrEqualToConstant:420],
+        [transport.leadingAnchor constraintGreaterThanOrEqualToAnchor:safe.leadingAnchor constant:20],
+        [transport.trailingAnchor constraintLessThanOrEqualToAnchor:safe.trailingAnchor constant:-20],
+    ]];
+    // Fill the width on narrow screens, but stay compact on wide ones.
+    NSLayoutConstraint *fill = [transport.widthAnchor constraintEqualToConstant:420];
+    fill.priority = UILayoutPriorityDefaultHigh;
+    fill.active = YES;
+}
+
+#pragma mark - Playback
+
+- (void)startCurrentItem {
+    if (_items.count == 0) {
+        return;
+    }
+    NSDictionary *item = _items[_index];
+    NSURL *url = [NSURL URLWithString:item[@"url"]];
+    if (!url) {
+        _statusLabel.text = @"This stream has an invalid address.";
+        return;
+    }
+    _statusLabel.text = @"";
+    _titleLabel.text = _items.count > 1 && [item[@"title"] length] > 0 ? item[@"title"] : _heading;
+#ifdef DEBUG
+    VLCLibrary.sharedLibrary.debugLogging = YES;
+    VLCLibrary.sharedLibrary.debugLoggingLevel = 3;
+#endif
+    VLCMedia *media = [VLCMedia mediaWithURL:url];
+    // IPTV servers are slow to start and drop connections; give the buffer some room.
+    [media addOptions:@{@"network-caching": @(_live ? 3000 : 1500)}];
+    _player.media = media;
+    [_player play];
+    _started = YES;
+    [UIApplication.sharedApplication setIdleTimerDisabled:YES];
+    [_spinner startAnimating];
+    [self refreshButtons];
+    [self showControls];
+}
+
+- (void)nextItem {
+    if (_index + 1 < (NSInteger)_items.count) {
+        _index += 1;
+        [self startCurrentItem];
+    }
+}
+
+- (void)previousItem {
+    if (_index > 0) {
+        _index -= 1;
+        [self startCurrentItem];
+    }
+}
+
+- (void)togglePlay {
+    if (_player.isPlaying) {
+        [_player pause];
+    } else {
+        [_player play];
+    }
+    [self tick];
+    [self showControls];
+}
+
+- (void)jumpBack {
+    [_player jumpBackward:10];
+    [self showControls];
+}
+
+- (void)jumpForward {
+    [_player jumpForward:10];
+    [self showControls];
+}
+
+- (void)closePlayer {
+    [_ticker invalidate];
+    [_hideTimer invalidate];
+    _ticker = nil;
+    _hideTimer = nil;
+    _player.delegate = nil;
+    VLCMediaPlayer *player = _player;
+    // Stopping can block for a moment; do it off the main thread.
+    dispatch_async(dispatch_get_global_queue(QOS_CLASS_USER_INITIATED, 0), ^{
+        [player stop];
+    });
+    _player.drawable = nil;
+    [UIApplication.sharedApplication setIdleTimerDisabled:NO];
+    [self dismissViewControllerAnimated:YES completion:nil];
+}
+
+- (void)viewDidDisappear:(BOOL)animated {
+    [super viewDidDisappear:animated];
+    if (self.isBeingDismissed || self.presentingViewController == nil) {
+        gPlayerRef = nil;
+    }
+}
+
+#pragma mark - Controls
+
+- (void)tick {
+    BOOL playing = _player.isPlaying;
+    UIImageSymbolConfiguration *config =
+        [UIImageSymbolConfiguration configurationWithPointSize:38 weight:UIImageSymbolWeightSemibold];
+    [_playButton setImage:[UIImage systemImageNamed:(playing ? @"pause.fill" : @"play.fill") withConfiguration:config]
+                 forState:UIControlStateNormal];
+
+    int length = _player.media.length.intValue;
+    int time = _player.time.intValue;
+    BOOL seekable = !_live && length > 0;
+    _slider.hidden = !seekable;
+    _elapsedLabel.hidden = !seekable;
+    _remainingLabel.hidden = !seekable;
+    _liveLabel.hidden = !_live;
+    _backButton.hidden = !seekable;
+    _forwardButton.hidden = !seekable;
+    if (seekable && !_scrubbing) {
+        _slider.value = (float)time / (float)length;
+        _elapsedLabel.text = FormatTime(time);
+        _remainingLabel.text = [@"-" stringByAppendingString:FormatTime(length - time)];
+    }
+    if (playing && _spinner.isAnimating && time > 0) {
+        [_spinner stopAnimating];
+    }
+}
+
+- (void)refreshButtons {
+    _previousButton.hidden = _items.count < 2;
+    _nextButton.hidden = _items.count < 2;
+    _previousButton.enabled = _index > 0;
+    _nextButton.enabled = _index + 1 < (NSInteger)_items.count;
+    _previousButton.alpha = _previousButton.enabled ? 1 : 0.35;
+    _nextButton.alpha = _nextButton.enabled ? 1 : 0.35;
+}
+
+- (void)scrubBegan {
+    _scrubbing = YES;
+    [_hideTimer invalidate];
+}
+
+- (void)scrubMoved {
+    int length = _player.media.length.intValue;
+    int time = (int)(_slider.value * length);
+    _elapsedLabel.text = FormatTime(time);
+    _remainingLabel.text = [@"-" stringByAppendingString:FormatTime(length - time)];
+}
+
+- (void)scrubEnded {
+    _player.position = _slider.value;
+    _scrubbing = NO;
+    [self showControls];
+}
+
+- (void)toggleControls {
+    if (_controlsVisible) {
+        [self hideControls];
+    } else {
+        [self showControls];
+    }
+}
+
+- (void)showControls {
+    _controlsVisible = YES;
+    [UIView animateWithDuration:0.2 animations:^{ self->_controls.alpha = 1; }];
+    [self setNeedsStatusBarAppearanceUpdate];
+    [_hideTimer invalidate];
+    _hideTimer = [NSTimer scheduledTimerWithTimeInterval:4.0 target:self selector:@selector(hideControls)
+                                                userInfo:nil repeats:NO];
+}
+
+- (void)hideControls {
+    if (!_player.isPlaying || _scrubbing) {
+        return;
+    }
+    _controlsVisible = NO;
+    [UIView animateWithDuration:0.25 animations:^{ self->_controls.alpha = 0; }];
+    [self setNeedsStatusBarAppearanceUpdate];
+}
+
+- (NSArray<UIMenuElement *> *)trackMenuElements {
+    NSMutableArray<UIMenuElement *> *groups = [NSMutableArray array];
+
+    NSArray *audioNames = _player.audioTrackNames;
+    NSArray *audioIndexes = _player.audioTrackIndexes;
+    NSMutableArray<UIMenuElement *> *audio = [NSMutableArray array];
+    for (NSUInteger i = 0; i < audioNames.count && i < audioIndexes.count; i++) {
+        int index = [audioIndexes[i] intValue];
+        UIAction *action = [UIAction actionWithTitle:audioNames[i] image:nil identifier:nil
+                                              handler:^(UIAction *_) { self->_player.currentAudioTrackIndex = index; }];
+        action.state = index == _player.currentAudioTrackIndex ? UIMenuElementStateOn : UIMenuElementStateOff;
+        [audio addObject:action];
+    }
+    if (audio.count > 0) {
+        [groups addObject:[UIMenu menuWithTitle:@"Audio" image:[UIImage systemImageNamed:@"speaker.wave.2"]
+                                      identifier:nil options:0 children:audio]];
+    }
+
+    NSArray *subNames = _player.videoSubTitlesNames;
+    NSArray *subIndexes = _player.videoSubTitlesIndexes;
+    NSMutableArray<UIMenuElement *> *subtitles = [NSMutableArray array];
+    for (NSUInteger i = 0; i < subNames.count && i < subIndexes.count; i++) {
+        int index = [subIndexes[i] intValue];
+        UIAction *action = [UIAction actionWithTitle:subNames[i] image:nil identifier:nil
+                                              handler:^(UIAction *_) { self->_player.currentVideoSubTitleIndex = index; }];
+        action.state = index == _player.currentVideoSubTitleIndex ? UIMenuElementStateOn : UIMenuElementStateOff;
+        [subtitles addObject:action];
+    }
+    if (subtitles.count > 0) {
+        [groups addObject:[UIMenu menuWithTitle:@"Subtitles" image:[UIImage systemImageNamed:@"captions.bubble"]
+                                      identifier:nil options:0 children:subtitles]];
+    }
+
+    if (groups.count == 0) {
+        UIAction *none = [UIAction actionWithTitle:@"No audio or subtitle tracks yet" image:nil identifier:nil
+                                            handler:^(UIAction *_) {}];
+        none.attributes = UIMenuElementAttributesDisabled;
+        return @[none];
+    }
+    return groups;
+}
+
+#pragma mark - VLCMediaPlayerDelegate
+
+- (void)mediaPlayerStateChanged:(NSNotification *)notification {
+#ifdef DEBUG
+    NSLog(@"[xtream-vlc] state=%ld playing=%d seekable=%d", (long)_player.state, _player.isPlaying, _player.isSeekable);
+#endif
+    switch (_player.state) {
+        case VLCMediaPlayerStateOpening:
+        case VLCMediaPlayerStateBuffering:
+            if (!_player.isPlaying) {
+                [_spinner startAnimating];
+            }
+            break;
+        case VLCMediaPlayerStatePlaying:
+            [_spinner stopAnimating];
+            _statusLabel.text = @"";
+            [self showControls];
+            break;
+        case VLCMediaPlayerStateEnded:
+            if (_index + 1 < (NSInteger)_items.count) {
+                [self nextItem];
+            } else {
+                [_spinner stopAnimating];
+                [self showControls];
+            }
+            break;
+        case VLCMediaPlayerStateError:
+            [_spinner stopAnimating];
+            _statusLabel.text = @"Could not play this stream.\nCheck your connection and try again.";
+            [_hideTimer invalidate];
+            _controlsVisible = YES;
+            _controls.alpha = 1;
+            break;
+        default:
+            break;
+    }
+}
+
+#pragma mark - Appearance
+
+- (BOOL)prefersStatusBarHidden {
+    return !_controlsVisible;
+}
+
+- (BOOL)prefersHomeIndicatorAutoHidden {
+    return YES;
+}
+
+- (UIInterfaceOrientationMask)supportedInterfaceOrientations {
+    return UIInterfaceOrientationMaskAllButUpsideDown;
+}
+
+@end
+
+#pragma mark - C interface used by Rust
+
+static UIViewController *TopViewController(void) {
+    UIWindow *keyWindow = nil;
+    for (UIScene *scene in UIApplication.sharedApplication.connectedScenes) {
+        if (![scene isKindOfClass:UIWindowScene.class] || scene.activationState != UISceneActivationStateForegroundActive) {
+            continue;
+        }
+        UIWindowScene *windowScene = (UIWindowScene *)scene;
+        for (UIWindow *window in windowScene.windows) {
+            if (window.isKeyWindow) {
+                keyWindow = window;
+            }
+        }
+        if (!keyWindow) {
+            keyWindow = windowScene.windows.firstObject;
+        }
+    }
+    UIViewController *top = keyWindow.rootViewController;
+    while (top.presentedViewController) {
+        top = top.presentedViewController;
+    }
+    return top;
+}
+
+void xtream_native_play(const char *request_json) {
+    NSData *data = [NSData dataWithBytes:request_json length:strlen(request_json)];
+    dispatch_async(dispatch_get_main_queue(), ^{
+        NSDictionary *request = [NSJSONSerialization JSONObjectWithData:data options:0 error:nil];
+        if (![request isKindOfClass:NSDictionary.class]) {
+            return;
+        }
+        if (gPlayerRef) {
+            [gPlayerRef loadRequest:request];
+            return;
+        }
+        XtreamPlayerViewController *player = [[XtreamPlayerViewController alloc] init];
+        player.modalPresentationStyle = UIModalPresentationFullScreen;
+        [player loadRequest:request];
+        gPlayerRef = player;
+        [TopViewController() presentViewController:player animated:YES completion:nil];
+    });
+}
+
+void xtream_native_stop(void) {
+    dispatch_async(dispatch_get_main_queue(), ^{
+        [gPlayerRef closePlayer];
+    });
+}
+
+void xtream_native_open_url(const char *url) {
+    NSString *string = [NSString stringWithUTF8String:url];
+    dispatch_async(dispatch_get_main_queue(), ^{
+        NSURL *target = [NSURL URLWithString:string];
+        if (target) {
+            [UIApplication.sharedApplication openURL:target options:@{} completionHandler:nil];
+        }
+    });
+}

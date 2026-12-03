@@ -189,7 +189,7 @@ export component SettingsPage inherits Rectangle {
                         }
                     }
                 }
-                Panel {
+                if Store.external-player-supported: Panel {
                     title: "Playback";
                     HorizontalLayout {
                         spacing: 12px;

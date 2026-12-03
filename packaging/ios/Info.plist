@@ -30,20 +30,19 @@
     <true/>
     <key>UILaunchScreen</key>
     <dict/>
+    <!-- The app is portrait only: it is built for watching media on a phone or a tablet held upright. -->
     <key>UISupportedInterfaceOrientations</key>
     <array>
         <string>UIInterfaceOrientationPortrait</string>
-        <string>UIInterfaceOrientationPortraitUpsideDown</string>
-        <string>UIInterfaceOrientationLandscapeLeft</string>
-        <string>UIInterfaceOrientationLandscapeRight</string>
     </array>
     <key>UISupportedInterfaceOrientations~ipad</key>
     <array>
         <string>UIInterfaceOrientationPortrait</string>
-        <string>UIInterfaceOrientationPortraitUpsideDown</string>
-        <string>UIInterfaceOrientationLandscapeLeft</string>
-        <string>UIInterfaceOrientationLandscapeRight</string>
     </array>
+    <key>UIRequiresFullScreen</key>
+    <true/>
+    <key>NSLocalNetworkUsageDescription</key>
+    <string>Xtream connects to your IPTV provider, which may be on your local network.</string>
     <!-- Slint's winit backend adopts the UIScene lifecycle through this delegate class, so it must
          be named here (iOS 27 aborts an app that connects a scene without adopting it). -->
     <key>UIApplicationSceneManifest</key>

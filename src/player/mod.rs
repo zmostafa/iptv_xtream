@@ -1,6 +1,8 @@
 #[cfg(feature = "embedded-player")]
 pub mod embedded;
 mod external;
+#[cfg(target_os = "ios")]
+pub mod native;
 
 pub use external::ExternalPlayer;
 

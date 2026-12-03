@@ -8,14 +8,44 @@
 
 /* Begin PBXBuildFile section */
 		1FA7FDAB740446D1E28F6A9B /* main.m in Sources */ = {isa = PBXBuildFile; fileRef = 0498F93EF6F84F6BD7075CF5 /* main.m */; };
+		3E0926C4A423799AF856938F /* NativePlayer.m in Sources */ = {isa = PBXBuildFile; fileRef = AB63AA58A159F13465CE63CF /* NativePlayer.m */; };
 		53CB733625304DBF9D291032 /* Assets.xcassets in Resources */ = {isa = PBXBuildFile; fileRef = 2872FDCBB6B995027043A4E3 /* Assets.xcassets */; };
+		81BBFB408C91A763A5C0E53D /* MobileVLCKit.xcframework in Embed Frameworks */ = {isa = PBXBuildFile; fileRef = 372B4C3A240C07515E4CAFE2 /* MobileVLCKit.xcframework */; settings = {ATTRIBUTES = (CodeSignOnCopy, RemoveHeadersOnCopy, ); }; };
+		AADAB608F2B51B8CE0C42C87 /* MobileVLCKit.xcframework in Frameworks */ = {isa = PBXBuildFile; fileRef = 372B4C3A240C07515E4CAFE2 /* MobileVLCKit.xcframework */; };
 /* End PBXBuildFile section */
+
+/* Begin PBXCopyFilesBuildPhase section */
+		A71C533873E29CFC112F3B4B /* Embed Frameworks */ = {
+			isa = PBXCopyFilesBuildPhase;
+			buildActionMask = 2147483647;
+			dstPath = "";
+			dstSubfolderSpec = 10;
+			files = (
+				81BBFB408C91A763A5C0E53D /* MobileVLCKit.xcframework in Embed Frameworks */,
+			);
+			name = "Embed Frameworks";
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+/* End PBXCopyFilesBuildPhase section */
 
 /* Begin PBXFileReference section */
 		0498F93EF6F84F6BD7075CF5 /* main.m */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.objc; path = main.m; sourceTree = "<group>"; };
 		2872FDCBB6B995027043A4E3 /* Assets.xcassets */ = {isa = PBXFileReference; lastKnownFileType = folder.assetcatalog; path = Assets.xcassets; sourceTree = "<group>"; };
+		372B4C3A240C07515E4CAFE2 /* MobileVLCKit.xcframework */ = {isa = PBXFileReference; lastKnownFileType = wrapper.xcframework; name = MobileVLCKit.xcframework; path = Frameworks/MobileVLCKit.xcframework; sourceTree = "<group>"; };
+		AB63AA58A159F13465CE63CF /* NativePlayer.m */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.objc; path = NativePlayer.m; sourceTree = "<group>"; };
 		FA2593245EF1D13C0F572FB1 /* Xtream.app */ = {isa = PBXFileReference; includeInIndex = 0; lastKnownFileType = wrapper.application; path = Xtream.app; sourceTree = BUILT_PRODUCTS_DIR; };
 /* End PBXFileReference section */
+
+/* Begin PBXFrameworksBuildPhase section */
+		6D7FD5D4C63BE44F892908F7 /* Frameworks */ = {
+			isa = PBXFrameworksBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+				AADAB608F2B51B8CE0C42C87 /* MobileVLCKit.xcframework in Frameworks */,
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+/* End PBXFrameworksBuildPhase section */
 
 /* Begin PBXGroup section */
 		5BA89234F742188D8A03D235 /* Products */ = {
@@ -31,8 +61,18 @@
 			children = (
 				2872FDCBB6B995027043A4E3 /* Assets.xcassets */,
 				0498F93EF6F84F6BD7075CF5 /* main.m */,
+				AB63AA58A159F13465CE63CF /* NativePlayer.m */,
+				EEB1908F05ADB5EE12856CE2 /* Frameworks */,
 				5BA89234F742188D8A03D235 /* Products */,
 			);
+			sourceTree = "<group>";
+		};
+		EEB1908F05ADB5EE12856CE2 /* Frameworks */ = {
+			isa = PBXGroup;
+			children = (
+				372B4C3A240C07515E4CAFE2 /* MobileVLCKit.xcframework */,
+			);
+			name = Frameworks;
 			sourceTree = "<group>";
 		};
 /* End PBXGroup section */
@@ -45,6 +85,8 @@
 				B234424C97B907ABBC9E4678 /* Build Rust core */,
 				81FBFE4B512EC7A7D0D2ADFA /* Sources */,
 				5EB8C3DAAEB36FABC34F1E5B /* Resources */,
+				6D7FD5D4C63BE44F892908F7 /* Frameworks */,
+				A71C533873E29CFC112F3B4B /* Embed Frameworks */,
 			);
 			buildRules = (
 			);
@@ -67,6 +109,7 @@
 				LastUpgradeCheck = 1600;
 				TargetAttributes = {
 					748A21FB2CBF0536D5C0EAA2 = {
+						DevelopmentTeam = 6Z7KP2F5S5;
 						ProvisioningStyle = Automatic;
 					};
 				};
@@ -128,6 +171,7 @@
 			isa = PBXSourcesBuildPhase;
 			buildActionMask = 2147483647;
 			files = (
+				3E0926C4A423799AF856938F /* NativePlayer.m in Sources */,
 				1FA7FDAB740446D1E28F6A9B /* main.m in Sources */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
@@ -141,6 +185,11 @@
 				ASSETCATALOG_COMPILER_APPICON_NAME = AppIcon;
 				CODE_SIGN_IDENTITY = "iPhone Developer";
 				CODE_SIGN_STYLE = Automatic;
+				DEVELOPMENT_TEAM = 6Z7KP2F5S5;
+				FRAMEWORK_SEARCH_PATHS = (
+					"$(inherited)",
+					"\"Frameworks\"",
+				);
 				GENERATE_INFOPLIST_FILE = NO;
 				INFOPLIST_FILE = Info.plist;
 				LD_RUNPATH_SEARCH_PATHS = (
@@ -149,6 +198,7 @@
 				);
 				LIBRARY_SEARCH_PATHS = "$(PROJECT_TEMP_DIR)/rust/$(RUST_TARGET)/$(RUST_PROFILE)";
 				OTHER_LDFLAGS = (
+					"-lSystem",
 					"-lxtream",
 					"-lc++",
 					"-framework Metal",
@@ -298,6 +348,11 @@
 				ASSETCATALOG_COMPILER_APPICON_NAME = AppIcon;
 				CODE_SIGN_IDENTITY = "iPhone Developer";
 				CODE_SIGN_STYLE = Automatic;
+				DEVELOPMENT_TEAM = 6Z7KP2F5S5;
+				FRAMEWORK_SEARCH_PATHS = (
+					"$(inherited)",
+					"\"Frameworks\"",
+				);
 				GENERATE_INFOPLIST_FILE = NO;
 				INFOPLIST_FILE = Info.plist;
 				LD_RUNPATH_SEARCH_PATHS = (
@@ -306,6 +361,7 @@
 				);
 				LIBRARY_SEARCH_PATHS = "$(PROJECT_TEMP_DIR)/rust/$(RUST_TARGET)/$(RUST_PROFILE)";
 				OTHER_LDFLAGS = (
+					"-lSystem",
 					"-lxtream",
 					"-lc++",
 					"-framework Metal",

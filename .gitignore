@@ -22,3 +22,6 @@ Cargo.lock
 #.idea/
 # Local macOS app bundle (scripts/bundle-macos.sh)
 dist/
+
+# MobileVLCKit is downloaded by scripts/fetch-vlckit.sh
+packaging/ios/Frameworks/

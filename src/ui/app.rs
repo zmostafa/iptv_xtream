@@ -167,6 +167,8 @@ impl App {
         store.set_login_user(creds.username.clone().into());
         store.set_login_pass(creds.password.clone().into());
         store.set_embedded_available(self.player.has_embedded());
+        // iOS plays through VLCKit, so the external mpv switch has no meaning there.
+        store.set_external_player_supported(cfg!(not(target_os = "ios")));
         store.set_external_player(self.use_external.get() || !self.player.has_embedded());
         store.set_data_dir(paths::data_dir().display().to_string().into());
         store.set_has_saved_content(self.has_content());
@@ -493,6 +495,10 @@ impl App {
                 }
             }
             Ok(Started::External) => self.toast(format!("Playing \"{title}\" in mpv"), false),
+            #[cfg(target_os = "ios")]
+            Ok(Started::Native) => {
+                let _ = title;
+            }
             Err(err) => self.toast(err, true),
         }
     }
@@ -583,13 +589,21 @@ pub fn episode_title(series_name: &str, episode: &Episode) -> String {
 
 /// Opens a link or folder with the platform's default handler.
 pub fn open_external(target: &str) {
-    #[cfg(target_os = "macos")]
-    let result = std::process::Command::new("open").arg(target).spawn();
-    #[cfg(target_os = "windows")]
-    let result = std::process::Command::new("cmd").args(["/C", "start", "", target]).spawn();
-    #[cfg(all(unix, not(target_os = "macos")))]
-    let result = std::process::Command::new("xdg-open").arg(target).spawn();
-    if let Err(err) = result {
-        log::warn!("Could not open {target}: {err}");
+    #[cfg(target_os = "ios")]
+    {
+        // Folders can't be opened on iOS; links go to Safari or the app that handles them.
+        crate::player::native::open_url(target);
+    }
+    #[cfg(not(target_os = "ios"))]
+    {
+        #[cfg(target_os = "macos")]
+        let result = std::process::Command::new("open").arg(target).spawn();
+        #[cfg(target_os = "windows")]
+        let result = std::process::Command::new("cmd").args(["/C", "start", "", target]).spawn();
+        #[cfg(all(unix, not(target_os = "macos")))]
+        let result = std::process::Command::new("xdg-open").arg(target).spawn();
+        if let Err(err) = result {
+            log::warn!("Could not open {target}: {err}");
+        }
     }
 }

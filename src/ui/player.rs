@@ -43,7 +43,11 @@ macro_rules! controls {
 pub enum Started {
     #[cfg_attr(not(feature = "embedded-player"), allow(dead_code))]
     Embedded,
+    #[cfg_attr(target_os = "ios", allow(dead_code))]
     External,
+    /// The platform's own player (VLCKit on iOS) shows the video; there is no Slint page for it.
+    #[cfg(target_os = "ios")]
+    Native,
 }
 
 /// Live streams that stop are reopened, waiting longer each time; the panel counts every
@@ -191,6 +195,19 @@ impl Player {
     }
 
     pub fn play(&self, ui: &AppWindow, request: PlayRequest, prefer_external: bool) -> Result<Started, String> {
+        #[cfg(target_os = "ios")]
+        {
+            let _ = (ui, prefer_external);
+            crate::player::native::play(&request)?;
+            *self.request.borrow_mut() = Some(request);
+            Ok(Started::Native)
+        }
+        #[cfg(not(target_os = "ios"))]
+        self.play_desktop(ui, request, prefer_external)
+    }
+
+    #[cfg(not(target_os = "ios"))]
+    fn play_desktop(&self, ui: &AppWindow, request: PlayRequest, prefer_external: bool) -> Result<Started, String> {
         self.watched_pos.set(-1);
         self.reloads.set(0);
         self.reload_at.set(None);

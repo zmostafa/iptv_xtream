@@ -3,7 +3,7 @@
 # The Rust core is built by build-rust.sh before every Xcode build.
 name: Xtream
 options:
-  bundleIdPrefix: com.zyadmostafa
+  bundleIdPrefix: com.ziadmostafa
   deploymentTarget:
     iOS: "16.0"
   createIntermediateGroups: true
@@ -18,8 +18,14 @@ targets:
     platform: iOS
     sources:
       - path: main.m
+      - path: NativePlayer.m
       - path: Assets.xcassets
         buildPhase: resources
+    dependencies:
+      # The iOS video player. Download it first: scripts/fetch-vlckit.sh
+      - framework: Frameworks/MobileVLCKit.xcframework
+        embed: true
+        codeSign: true
     preBuildScripts:
       - name: Build Rust core
         script: |
@@ -34,9 +40,13 @@ targets:
         ASSETCATALOG_COMPILER_APPICON_NAME: AppIcon
         GENERATE_INFOPLIST_FILE: NO
         CODE_SIGN_STYLE: Automatic
+        DEVELOPMENT_TEAM: 6Z7KP2F5S5
         # Linked against the static library build-rust.sh produces.
         LIBRARY_SEARCH_PATHS: "$(PROJECT_TEMP_DIR)/rust/$(RUST_TARGET)/$(RUST_PROFILE)"
         OTHER_LDFLAGS:
+          # MobileVLCKit exports its own clock_gettime, which would shadow the system one (and fail
+          # at startup). Naming libSystem first makes the linker bind to it instead.
+          - -lSystem
           - -lxtream
           - -lc++
           - -framework Metal
