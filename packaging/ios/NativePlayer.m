@@ -570,6 +570,28 @@ void xtream_native_stop(void) {
     });
 }
 
+// The text on the system pasteboard, as a malloc'd C string (free it with xtream_native_free).
+// Slint's text fields only paste on the Cmd+V shortcut, so the login form reads it through here.
+char *xtream_native_clipboard_text(void) {
+    __block char *result = NULL;
+    void (^read)(void) = ^{
+        NSString *text = UIPasteboard.generalPasteboard.string;
+        if (text) {
+            result = strdup(text.UTF8String);
+        }
+    };
+    if ([NSThread isMainThread]) {
+        read();
+    } else {
+        dispatch_sync(dispatch_get_main_queue(), read);
+    }
+    return result;
+}
+
+void xtream_native_free(char *text) {
+    free(text);
+}
+
 void xtream_native_open_url(const char *url) {
     NSString *string = [NSString stringWithUTF8String:url];
     dispatch_async(dispatch_get_main_queue(), ^{

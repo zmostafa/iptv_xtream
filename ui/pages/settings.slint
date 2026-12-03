@@ -123,6 +123,12 @@ export component SettingsPage inherits Rectangle {
                                 Store.add-addon();
                             }
                         }
+                        if Store.clipboard-supported: PillButton {
+                            text: "Paste";
+                            clicked => {
+                                Store.paste-addon-url();
+                            }
+                        }
                         if Store.addon-busy: LoadingDots { }
                         if !Store.addon-busy: PillButton {
                             primary: true;

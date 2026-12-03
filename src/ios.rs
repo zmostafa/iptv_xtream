@@ -35,3 +35,22 @@ pub unsafe extern "C" fn xtream_ios_main(data_dir: *const c_char) -> i32 {
         }
     }
 }
+
+extern "C" {
+    fn xtream_native_clipboard_text() -> *mut c_char;
+    fn xtream_native_free(text: *mut c_char);
+}
+
+/// The text on the iOS pasteboard, if it holds any. Must be called on the main thread.
+pub fn clipboard_text() -> Option<String> {
+    // SAFETY: the C side returns a malloc'd, NUL-terminated string (or NULL), which is freed here.
+    unsafe {
+        let raw = xtream_native_clipboard_text();
+        if raw.is_null() {
+            return None;
+        }
+        let text = CStr::from_ptr(raw).to_string_lossy().into_owned();
+        xtream_native_free(raw);
+        Some(text)
+    }
+}

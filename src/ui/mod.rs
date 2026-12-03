@@ -50,6 +50,7 @@ fn wire(app: &Rc<App>, ui: &AppWindow) {
     on!(on_navigate, |app, page| app.navigate(page));
     on!(on_back, |app| app.back());
     on!(on_login, |app| app.login_from_form());
+    on!(on_paste_addon_url, |app| app.paste_addon_url());
     on!(on_continue_offline, |app| app.navigate(Page::Discover));
     on!(on_open_card, |app, card| app.open_card(&card));
 

@@ -106,6 +106,9 @@ export global Store {
     in property <bool> external-player;
     in property <bool> embedded-available;
     in property <bool> external-player-supported: true;
+    // Touch screens have no Cmd+V, so the Stremio field gets a Paste button where the clipboard can be read.
+    in property <bool> clipboard-supported: false;
+    callback paste-addon-url();
     in property <string> data-dir;
     callback set-external-player(bool);
     callback refresh-content();

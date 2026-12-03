@@ -169,6 +169,7 @@ impl App {
         store.set_embedded_available(self.player.has_embedded());
         // iOS plays through VLCKit, so the external mpv switch has no meaning there.
         store.set_external_player_supported(cfg!(not(target_os = "ios")));
+        store.set_clipboard_supported(cfg!(target_os = "ios"));
         store.set_external_player(self.use_external.get() || !self.player.has_embedded());
         store.set_data_dir(paths::data_dir().display().to_string().into());
         store.set_has_saved_content(self.has_content());
@@ -344,6 +345,13 @@ impl App {
     }
 
     // Account and content ---------------------------------------------------------------
+
+    /// Fills the Stremio addon field from the system clipboard (iOS only; touch screens have no Cmd+V).
+    pub fn paste_addon_url(&self) {
+        if let Some(text) = system_clipboard_text() {
+            self.ui().global::<Store>().set_addon_url(text.trim().into());
+        }
+    }
 
     pub fn login_from_form(self: &Rc<Self>) {
         let ui = self.ui();
@@ -605,5 +613,17 @@ pub fn open_external(target: &str) {
         if let Err(err) = result {
             log::warn!("Could not open {target}: {err}");
         }
+    }
+}
+
+/// Text from the system clipboard. Only iOS can read it here; the desktop fields paste with Cmd+V.
+fn system_clipboard_text() -> Option<String> {
+    #[cfg(target_os = "ios")]
+    {
+        crate::ios::clipboard_text()
+    }
+    #[cfg(not(target_os = "ios"))]
+    {
+        None
     }
 }
