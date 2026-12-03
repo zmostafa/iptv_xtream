@@ -6,6 +6,7 @@
 #import <AVFoundation/AVFoundation.h>
 #import <MobileVLCKit/MobileVLCKit.h>
 #import <UIKit/UIKit.h>
+#import <objc/runtime.h>
 
 static NSString *FormatTime(int milliseconds) {
     int total = MAX(milliseconds, 0) / 1000;
@@ -36,6 +37,56 @@ static UILabel *TimeLabel(void) {
 - (void)loadRequest:(NSDictionary *)request;
 - (void)closePlayer;
 @end
+
+#pragma mark - Orientation: the app is portrait only, the video player may rotate
+
+static UIInterfaceOrientationMask XtreamPortraitOnly(id self, SEL _cmd) {
+    return UIInterfaceOrientationMaskPortrait;
+}
+
+// Asks UIKit to re-read the allowed orientations and turn the screen back to portrait.
+static void XtreamApplyPortraitLock(UIViewController *root) {
+    if (!root) {
+        return;
+    }
+    [root setNeedsUpdateOfSupportedInterfaceOrientations];
+    UIWindowScene *scene = root.view.window.windowScene;
+    if (scene) {
+        UIWindowSceneGeometryPreferencesIOS *portrait = [[UIWindowSceneGeometryPreferencesIOS alloc]
+            initWithInterfaceOrientations:UIInterfaceOrientationMaskPortrait];
+        [scene requestGeometryUpdateWithPreferences:portrait errorHandler:^(NSError *error) {}];
+    }
+}
+
+// Slint's window lives in winit's root view controller, which allows every orientation. The
+// class only exists once the window has been created, so keep looking for it for a few seconds.
+static void XtreamLockWindowToPortrait(int attemptsLeft) {
+    Class cls = NSClassFromString(@"WinitUIViewController");
+    if (!cls) {
+        if (attemptsLeft > 0) {
+            dispatch_after(dispatch_time(DISPATCH_TIME_NOW, (int64_t)(0.1 * NSEC_PER_SEC)), dispatch_get_main_queue(), ^{
+                XtreamLockWindowToPortrait(attemptsLeft - 1);
+            });
+        }
+        return;
+    }
+    SEL selector = @selector(supportedInterfaceOrientations);
+    Method existing = class_getInstanceMethod(cls, selector);
+    class_replaceMethod(cls, selector, (IMP)XtreamPortraitOnly, existing ? method_getTypeEncoding(existing) : "Q@:");
+    for (UIScene *scene in UIApplication.sharedApplication.connectedScenes) {
+        if ([scene isKindOfClass:UIWindowScene.class]) {
+            for (UIWindow *window in ((UIWindowScene *)scene).windows) {
+                XtreamApplyPortraitLock(window.rootViewController);
+            }
+        }
+    }
+}
+
+__attribute__((constructor)) static void XtreamInstallPortraitLock(void) {
+    dispatch_async(dispatch_get_main_queue(), ^{
+        XtreamLockWindowToPortrait(100);
+    });
+}
 
 // The player that is on screen, if any. Only touched on the main thread.
 static XtreamPlayerViewController *gPlayerRef;
@@ -257,7 +308,13 @@ static XtreamPlayerViewController *gPlayerRef;
         return;
     }
     NSDictionary *item = _items[_index];
-    NSURL *url = [NSURL URLWithString:item[@"url"]];
+    // Downloaded episodes arrive as plain file paths, streams as http(s) URLs.
+    NSString *address = item[@"url"];
+    NSURL *url = [address hasPrefix:@"/"] ? [NSURL fileURLWithPath:address] : [NSURL URLWithString:address];
+    if (url.isFileURL && ![NSFileManager.defaultManager fileExistsAtPath:url.path]) {
+        _statusLabel.text = @"This download is missing from the device.";
+        return;
+    }
     if (!url) {
         _statusLabel.text = @"This stream has an invalid address.";
         return;
@@ -327,7 +384,11 @@ static XtreamPlayerViewController *gPlayerRef;
     });
     _player.drawable = nil;
     [UIApplication.sharedApplication setIdleTimerDisabled:NO];
-    [self dismissViewControllerAnimated:YES completion:nil];
+    UIViewController *presenter = self.presentingViewController;
+    [self dismissViewControllerAnimated:YES completion:^{
+        // The player may have been turned to landscape; the app itself is portrait only.
+        XtreamApplyPortraitLock(presenter);
+    }];
 }
 
 - (void)viewDidDisappear:(BOOL)animated {
