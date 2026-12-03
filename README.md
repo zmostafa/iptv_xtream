@@ -19,35 +19,34 @@ The app uses `mpv` player for playing the streams, also uses `wget` for download
 Make sure you install both applications before using the IPTV Player.
 
 
-The app comes with two UI falvors, one using `egui` crate and the other using `slint`
+### Roadmap
 
-- [ ] Add new player embdded in gui `ffmpeg` or `libmpv`
+One UI for every platform: **Slint** (native bidi/RTL text, official Android and iOS support,
+retained-mode rendering that only redraws what changed). The egui build on `dev/v1.3` stays as a
+working desktop version while the Slint app catches up.
 
-- [x] Fix fetching content
-  - [ ] Implement in slint ui
-
-- [x] Fetch content only when required.
-  - [ ] Fix fetch serie issue.
-
-- [x] Add caching (Done Partially)
-  - [ ] Still needs working on making the switch to big categories faster
-
-- [ ] Model gui on Series Troxide, but Arabic support using iced is not guranteed. 
-
-- [x] Add downloading content
-  - [ ] Implement in slint ui
-
-- [ ] use libmpv to integrate player in egui
-
-- [ ] port gui to slint -- supports arabic
-
-- [ ] Add search and favorites views in slint
-- [ ] Get casing information from TMDB website for better display
-- [ ] Display Movie/Serie plot and info 
-  - [ ] implement a new API to get the movie/serie info data.
-
-### ⚠️ Limitations
-Ui in `egui` does not display arabic letters well, due to the fact its lack of RTL support.
+- [x] Xtream client that panels don't ban: one request at a time, spacing, backoff on HTTP 469/429
+- [x] Parse what panels really send (numbers as strings, nulls, `[]` for objects, both key spellings),
+      tested against real responses; placeholders ("0", "null", "N/A") never reach the UI
+- [x] Fetch content only when required, cached; big categories open instantly (virtualized lists)
+- [x] Fix series loading (no more blocking fetch on every frame)
+- [x] Movie/series plot and info (`get_vod_info` / `get_series_info`)
+- [x] Embedded player (libmpv) in egui, external mpv as fallback
+- [x] RTL/Arabic text in egui (custom bidi layer)
+- [x] Search (Arabic-aware: ignores diacritics, hamza and taa-marbuta variants) and favorites
+- [x] Downloads without wget
+- [ ] Shared core library + Slint app (desktop)
+- [ ] UI modeled on [Series Troxide](https://github.com/MaarifaMaarifa/series-troxide): discover page
+      with carousels, show/movie pages with banner and metadata, seasons and episodes with watched
+      tracking, my list, settings
+- [ ] Free metadata without API keys: Cinemeta (movies and series), TVmaze (series and episodes),
+      Wikidata to map the panel's `tmdb_id` to an IMDb id; cached for offline use
+- [ ] Embedded player in Slint (libmpv rendering into an OpenGL texture)
+- [ ] Offline: downloads page (queue, progress, resume, delete) and browsing from the local cache
+- [ ] Stremio addons: add addon URLs, browse their catalogs, play their HTTP streams in the app
+- [ ] Store data in the platform's data folder instead of `./iptv_cache` (migrating the old cache)
+- [ ] Android build
+- [ ] iOS build
 
 ### ⚠️ Warning
 
