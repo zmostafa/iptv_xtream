@@ -1,119 +1,237 @@
+use super::de::{self, HasSeason};
+use super::display;
 use serde::{Deserialize, Serialize};
 use std::collections::HashMap;
 
-#[derive(Debug, Deserialize, Serialize)]
-pub struct Category {
-    pub category_id: String,
-    pub category_name: String,
-    pub parent_id: u32,
-}
-
-#[derive(Debug, Deserialize, Serialize)]
-pub struct VideoInfo {
-    pub index: u32,
-    pub codec_name: String,
-    pub codec_long_name: Option<String>,
-    pub profile: Option<String>,
-    pub codec_type: String,
-    pub codec_time_base: String,
-    pub width: u32,
-    pub height: u32,
-    pub bit_rate: Option<String>,
-    pub duration: Option<String>,
-}
-
-#[derive(Debug, Deserialize, Serialize)]
-pub struct AudioInfo {
-    pub index: u32,
-    pub codec_name: String,
-    pub codec_long_name: Option<String>,
-    pub profile: Option<String>,
-    pub sample_rate: String,
-    pub channels: u32,
-    pub channel_layout: Option<String>,
-    pub duration: Option<String>,
-}
-
-#[derive(Debug, Deserialize, Serialize, Clone)]
-pub struct EpisodeInfo {
-    pub movie_image: Option<String>,
-    pub plot: Option<String>,
-    // pub rating: Option<f32>,
-    pub releasedate: Option<String>,
-    pub duration_secs: Option<u32>,
-    // pub video: Option<VideoInfo>,
-    // pub audio: Option<AudioInfo>,
-}
-
-#[derive(Debug, Deserialize, Serialize, Clone)]
-pub struct Episode {
-    pub id: String,
-    pub episode_num: u32,
-    pub title: String,
-    pub container_extension: String,
-    // pub info: EpisodeInfo,
-    pub season: u32,
-}
-
-#[derive(Debug, Deserialize, Serialize, Clone)]
+/// An entry of `get_series`.
+#[derive(Debug, Clone, Default, Deserialize, Serialize)]
+#[serde(default)]
 pub struct SeriesInfo {
-    pub num: Option<i64>,
+    #[serde(deserialize_with = "de::u32")]
+    pub num: u32,
+    #[serde(deserialize_with = "de::string")]
     pub name: String,
+    #[serde(deserialize_with = "de::i64")]
     pub series_id: i64,
+    #[serde(deserialize_with = "de::string")]
     pub cover: String,
+    #[serde(deserialize_with = "de::string")]
     pub plot: String,
+    #[serde(deserialize_with = "de::string")]
     pub cast: String,
+    #[serde(deserialize_with = "de::string")]
     pub director: String,
+    #[serde(deserialize_with = "de::string")]
     pub genre: String,
-    pub releaseDate: String,
-    pub last_modified: String,
-    // pub rating: String,
-    // pub rating_5based: f32,
-    // pub backdrop_path: Option<Vec<String>>,
-    pub youtube_trailer: String,
-    pub episode_run_time: String,
-    pub category_id: Option<String>,
-}
-
-#[derive(Debug, Deserialize, Serialize)]
-pub struct Serie {
-    pub category_id: String,
-    pub name: String,
-    pub cover: String,
-    pub plot: String,
-    pub cast: String,
-    pub director: String,
-    pub genre: String,
-    pub releaseDate: String,
-    pub last_modified: String,
-    pub youtube_trailer: String,
-    pub episode_run_time: String,
+    // Both spellings can appear together, so not a serde alias.
+    #[serde(deserialize_with = "de::string", rename = "releaseDate")]
+    pub release_date: String,
+    #[serde(deserialize_with = "de::string", rename = "release_date")]
+    pub release_date_alt: String,
+    #[serde(deserialize_with = "de::i64")]
+    pub last_modified: i64,
+    #[serde(deserialize_with = "de::string")]
     pub rating: String,
+    #[serde(deserialize_with = "de::f32")]
     pub rating_5based: f32,
-    // pub backdrop_path: Option<Vec<String>>,
+    #[serde(deserialize_with = "de::opt_string")]
+    pub category_id: Option<String>,
+    #[serde(deserialize_with = "de::string_list")]
+    pub backdrop_path: Vec<String>,
+    #[serde(deserialize_with = "de::string")]
+    pub youtube_trailer: String,
+    #[serde(deserialize_with = "de::string")]
+    pub episode_run_time: String,
 }
 
-#[derive(Debug, Serialize, Deserialize)]
-pub struct Season {
-    pub air_date: Option<String>,  // Nullable or missing field, use Option
-    pub episode_count: u32,        // Integer value
-    pub id: u32,                   // Integer value
-    pub name: String,              // String
-    pub overview: String,          // String
-    pub season_number: u32,        // Integer value
-    pub vote_average: f64,         // Floating point value
-    pub cover: Option<String>,     // Nullable or missing field, use Option
-    pub cover_big: Option<String>, // Nullable or missing field, use Option
+impl SeriesInfo {
+    pub fn poster(&self) -> Option<&str> {
+        display::image_url(&self.cover)
+    }
+
+    pub fn backdrop(&self) -> Option<&str> {
+        self.backdrop_path.iter().find_map(|b| display::image_url(b))
+    }
+
+    pub fn rating(&self) -> Option<f32> {
+        display::rating10(&self.rating, self.rating_5based)
+    }
+
+    pub fn release_date(&self) -> Option<&str> {
+        display::present(&self.release_date).or_else(|| display::present(&self.release_date_alt))
+    }
+
+    pub fn year(&self) -> Option<u16> {
+        display::year(self.release_date().unwrap_or_default(), &self.name)
+    }
+
+    pub fn plot(&self) -> Option<&str> {
+        display::present(&self.plot)
+    }
+
+    pub fn cast(&self) -> Option<&str> {
+        display::present(&self.cast)
+    }
+
+    pub fn director(&self) -> Option<&str> {
+        display::present(&self.director)
+    }
+
+    pub fn genre(&self) -> Option<&str> {
+        display::present(&self.genre)
+    }
+
+    pub fn trailer(&self) -> Option<&str> {
+        display::present(&self.youtube_trailer)
+    }
 }
-#[derive(Debug, Deserialize, Serialize)]
+
+#[derive(Debug, Clone, Default, Deserialize, Serialize)]
+#[serde(default)]
+pub struct EpisodeInfo {
+    #[serde(deserialize_with = "de::string")]
+    pub movie_image: String,
+    #[serde(deserialize_with = "de::string")]
+    pub plot: String,
+    #[serde(deserialize_with = "de::string")]
+    pub duration: String,
+    #[serde(deserialize_with = "de::u32")]
+    pub duration_secs: u32,
+    #[serde(deserialize_with = "de::string")]
+    pub releasedate: String,
+    #[serde(deserialize_with = "de::string")]
+    pub rating: String,
+}
+
+impl EpisodeInfo {
+    pub fn thumbnail(&self) -> Option<&str> {
+        display::image_url(&self.movie_image)
+    }
+
+    pub fn plot(&self) -> Option<&str> {
+        display::present(&self.plot)
+    }
+
+    pub fn duration(&self) -> Option<String> {
+        display::duration(&self.duration, self.duration_secs.into())
+    }
+}
+
+#[derive(Debug, Clone, Default, Deserialize, Serialize)]
+#[serde(default)]
+pub struct Episode {
+    #[serde(deserialize_with = "de::string")]
+    pub id: String,
+    #[serde(deserialize_with = "de::u32")]
+    pub episode_num: u32,
+    #[serde(deserialize_with = "de::string")]
+    pub title: String,
+    #[serde(deserialize_with = "de::string")]
+    pub container_extension: String,
+    #[serde(deserialize_with = "de::u32")]
+    pub season: u32,
+    #[serde(deserialize_with = "de::object_or_default")]
+    pub info: EpisodeInfo,
+}
+
+impl Episode {
+    /// Episode ids are numeric strings; downloads and the watched list key on the number.
+    pub fn numeric_id(&self) -> u32 {
+        self.id.trim().parse().unwrap_or(0)
+    }
+}
+
+impl HasSeason for Episode {
+    fn season(&self) -> u32 {
+        self.season
+    }
+}
+
+#[derive(Debug, Clone, Default, Deserialize, Serialize)]
+#[serde(default)]
+pub struct SerieDetails {
+    #[serde(deserialize_with = "de::string")]
+    pub name: String,
+    #[serde(deserialize_with = "de::string")]
+    pub cover: String,
+    #[serde(deserialize_with = "de::string")]
+    pub plot: String,
+    #[serde(deserialize_with = "de::string")]
+    pub cast: String,
+    #[serde(deserialize_with = "de::string")]
+    pub genre: String,
+    #[serde(deserialize_with = "de::string", rename = "releaseDate")]
+    pub release_date: String,
+    #[serde(deserialize_with = "de::string", rename = "release_date")]
+    pub release_date_alt: String,
+    #[serde(deserialize_with = "de::string")]
+    pub director: String,
+    #[serde(deserialize_with = "de::string")]
+    pub rating: String,
+    #[serde(deserialize_with = "de::f32")]
+    pub rating_5based: f32,
+    #[serde(deserialize_with = "de::string_list")]
+    pub backdrop_path: Vec<String>,
+    #[serde(deserialize_with = "de::string")]
+    pub youtube_trailer: String,
+}
+
+impl SerieDetails {
+    pub fn poster(&self) -> Option<&str> {
+        display::image_url(&self.cover)
+    }
+
+    pub fn backdrop(&self) -> Option<&str> {
+        self.backdrop_path.iter().find_map(|b| display::image_url(b))
+    }
+
+    pub fn rating(&self) -> Option<f32> {
+        display::rating10(&self.rating, self.rating_5based)
+    }
+
+    pub fn release_date(&self) -> Option<&str> {
+        display::present(&self.release_date).or_else(|| display::present(&self.release_date_alt))
+    }
+
+    pub fn plot(&self) -> Option<&str> {
+        display::present(&self.plot)
+    }
+
+    pub fn cast(&self) -> Option<&str> {
+        display::present(&self.cast)
+    }
+
+    pub fn director(&self) -> Option<&str> {
+        display::present(&self.director)
+    }
+
+    pub fn genre(&self) -> Option<&str> {
+        display::present(&self.genre)
+    }
+}
+
+/// Response of `get_series_info`.
+#[derive(Debug, Clone, Default, Deserialize, Serialize)]
+#[serde(default)]
 pub struct Series {
-    pub seasons: Vec<Season>,
-    pub info: Serie,
-    pub episodes: HashMap<String, Vec<Episode>>, // Map of seasons to episodes
+    #[serde(deserialize_with = "de::object_or_default")]
+    pub info: SerieDetails,
+    #[serde(deserialize_with = "de::episodes_by_season")]
+    pub episodes: HashMap<String, Vec<Episode>>,
 }
 
-#[derive(Serialize, Deserialize, Debug)]
+impl Series {
+    /// Season keys in numeric order ("2" before "10").
+    pub fn sorted_seasons(&self) -> Vec<String> {
+        let mut seasons: Vec<String> = self.episodes.keys().cloned().collect();
+        seasons.sort_by_key(|s| (s.parse::<u32>().unwrap_or(u32::MAX), s.clone()));
+        seasons
+    }
+}
+
+#[derive(Serialize, Deserialize, Debug, Clone)]
 pub struct RecentlyWatchedSerie {
     pub category_id: String,
     pub id: i64,
+    pub watched_at: u64,
 }

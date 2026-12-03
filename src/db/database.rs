@@ -1,28 +1,78 @@
-use crate::models::live::{Category, LiveStream};
-use crate::models::movies::{Movie, RecentlyWatchedMovie};
-use crate::models::series::{Series, SeriesInfo, RecentlyWatchedSerie};
+use crate::api::Credentials;
+use crate::models::{
+    AccountInfo, Category, LiveStream, Movie, MovieDetails, RecentlyWatchedMovie,
+    RecentlyWatchedSerie, Series, SeriesInfo,
+};
+use serde::de::DeserializeOwned;
 use serde::{Deserialize, Serialize};
-use serde_json;
 use sled::Db;
+use std::time::{SystemTime, UNIX_EPOCH};
+
+/// Bump when the layout of cached content changes; cached content is then dropped and refetched.
+const SCHEMA_VERSION: u32 = 3;
+const CONTENT_PREFIXES: &[&str] = &[
+    "live_categories",
+    "movies_categories",
+    "series_categories",
+    "live_stream_",
+    "movie_",
+    "serie_",
+];
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub enum FavoriteKind {
+    Live,
+    Movie,
+    Series,
+}
+
+#[derive(Clone, Debug, Serialize, Deserialize)]
+pub struct Favorite {
+    pub kind: FavoriteKind,
+    pub category_id: String,
+    pub id: i64,
+}
 
 #[derive(Clone, Debug)]
 pub struct Database {
     db: Db,
 }
 
+fn now_secs() -> u64 {
+    SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .map(|d| d.as_secs())
+        .unwrap_or(0)
+}
+
 impl Database {
     pub fn new(path: &str) -> Self {
-        log::info!("[DB] Start DB.");
+        log::info!("[DB] Opening {path}");
         let db = sled::open(path).expect("Failed to open database");
-        Database { db }
+        let database = Database { db };
+        database.migrate();
+        database
+    }
+
+    fn migrate(&self) {
+        if self.get::<u32>("schema_version") == Some(SCHEMA_VERSION) {
+            return;
+        }
+        log::info!("[DB] Cache schema changed, dropping cached content");
+        for prefix in CONTENT_PREFIXES {
+            self.remove_prefix(prefix);
+        }
+        self.save("schema_version", &SCHEMA_VERSION);
     }
 
     pub fn save<T: Serialize>(&self, key: &str, value: &T) {
-        let serialized = serde_json::to_vec(value).unwrap();
-        self.db.insert(key, serialized).unwrap();
+        let serialized = serde_json::to_vec(value).expect("Failed to serialize value");
+        if let Err(err) = self.db.insert(key, serialized) {
+            log::error!("[DB] Failed to save {key}: {err}");
+        }
     }
 
-    pub fn get<T: for<'de> Deserialize<'de>>(&self, key: &str) -> Option<T> {
+    pub fn get<T: DeserializeOwned>(&self, key: &str) -> Option<T> {
         self.db
             .get(key)
             .ok()
@@ -30,304 +80,381 @@ impl Database {
             .and_then(|v| serde_json::from_slice(&v).ok())
     }
 
-    pub fn save_live_categories(&self, categories: Vec<Category>) {
-        log::info!("[DB] Save Live Categories\n.");
-        let key = "live_categories";
-        let serialized = bincode::serialize(&categories).expect("Failed to serialize categories");
-        self.db
-            .insert(key, serialized)
-            .expect("Failed to save categories");
-    }
-
-    pub fn get_live_categories(&self) -> Vec<Category> {
-        log::info!("[DB] Get Live Categories.");
-        let key = "live_categories";
-        if let Ok(Some(data)) = self.db.get(key) {
-            bincode::deserialize(&data).expect("Failed to deserialize categories")
-        } else {
-            vec![] // Return an empty vector if no data is found
+    fn put_bin<T: Serialize>(&self, key: &str, value: &T) {
+        let serialized = bincode::serialize(value).expect("Failed to serialize value");
+        if let Err(err) = self.db.insert(key, serialized) {
+            log::error!("[DB] Failed to save {key}: {err}");
         }
     }
 
-    pub fn save_movies_categories(&self, categories: Vec<Category>) {
-        log::info!("[DB] Save Movies Categories.");
-        let key = "movies_categories";
-        let serialized = bincode::serialize(&categories).expect("Failed to serialize categories");
+    fn get_bin<T: DeserializeOwned>(&self, key: &str) -> Option<T> {
         self.db
-            .insert(key, serialized)
-            .expect("Failed to save categories");
-    }
-
-    pub fn get_movies_categories(&self) -> Vec<Category> {
-        log::info!("[DB] Get Movies Categories.");
-        let key = "movies_categories";
-        if let Ok(Some(data)) = self.db.get(key) {
-            bincode::deserialize(&data).expect("Failed to deserialize categories")
-        } else {
-            vec![] // Return an empty vector if no data is found
-        }
-    }
-
-    pub fn save_series_categories(&self, categories: Vec<Category>) {
-        log::info!("[DB] Save Series Categories.");
-        let key = "series_categories";
-        let serialized = bincode::serialize(&categories).expect("Failed to serialize categories");
-        self.db
-            .insert(key, serialized)
-            .expect("Failed to save categories");
-    }
-
-    pub fn get_series_categories(&self) -> Vec<Category> {
-        log::info!("[DB] Get Series Categories.");
-        let key = "series_categories";
-        if let Ok(Some(data)) = self.db.get(key) {
-            bincode::deserialize(&data).expect("Failed to deserialize categories")
-        } else {
-            vec![] // Return an empty vector if no data is found
-        }
-    }
-
-    pub fn save_series_info(&self, category_id: &str, serie_id: &i64, series: &Series) {
-        let key = format!("serie_info_{}_{}", category_id, serie_id);
-        let serialized = bincode::serialize(series).expect("Failed to serialize series info");
-        self.db
-            .insert(key, serialized)
-            .expect("Failed to save series info");
-        log::info!("[DB] Save Series Info.");
-    }
-
-    pub fn get_series_info(&self, category_id: &str, serie_id: &i64) -> Option<Series> {
-        log::info!("[DB] Get Series Info.");
-        let key = format!("serie_info_{}_{}", category_id, serie_id);
-        match self.db.get(&key) {
-            Ok(Some(data)) => bincode::deserialize(&data).ok(), // Return deserialized data if successful
-            Ok(None) => {
-                log::warn!("No series info found for ID: {}", serie_id);
-                None
-            }
-            Err(err) => {
-                log::error!(
-                    "Failed to retrieve series info for ID {}: {}",
-                    serie_id,
-                    err
-                );
-                None
-            }
-        }
-    }
-
-    pub fn save_individual_live_stream(&self, category_id: &str, stream: &LiveStream) {
-        let key = format!("live_stream_{}_{}", category_id, stream.stream_id);
-        let serialized = bincode::serialize(&stream).expect("Failed to serialize live stream");
-        self.db
-            .insert(key, serialized)
-            .expect("Failed to save live stream");
-        log::info!(
-            "Saved live stream {} under category {}",
-            stream.name,
-            category_id
-        );
-    }
-
-    pub fn get_live_streams(&self, category_id: &str) -> Vec<LiveStream> {
-        log::info!("[DB] Get Live Streams for category {}", category_id);
-        let prefix = format!("live_stream_{}_", category_id);
-
-        self.db
-            .scan_prefix(prefix)
-            .filter_map(|item| {
-                if let Ok((_, value)) = item {
-                    bincode::deserialize::<LiveStream>(&value).ok()
-                } else {
-                    None
-                }
-            })
-            .collect()
-    }
-
-    pub fn save_individual_movie(&self, category_id: &str, movie: &Movie) {
-        let key = format!("movie_{}_{}", category_id, movie.stream_id);
-        let serialized = bincode::serialize(movie).expect("Failed to serialize movie");
-        self.db
-            .insert(key, serialized)
-            .expect("Failed to save movie");
-        log::info!("Saved movie {} under category {}", movie.name, category_id);
-    }
-
-    pub fn get_movies_streams(&self, category_id: &str) -> Vec<Movie> {
-        log::info!("[DB] Get Movies Streams for category {}", category_id);
-        let prefix = format!("movie_{}_", category_id);
-
-        self.db
-            .scan_prefix(prefix)
-            .filter_map(|item| {
-                if let Ok((_, value)) = item {
-                    bincode::deserialize::<Movie>(&value).ok()
-                } else {
-                    None
-                }
-            })
-            .collect()
-    }
-
-    pub fn get_individual_movie(&self, category_id: &str, stream_id: &u32) -> Option<Movie> {
-        let key = format!("movie_{}_{}", category_id, stream_id);
-        self.db
-            .get(&key)
+            .get(key)
             .ok()
             .flatten()
             .and_then(|v| bincode::deserialize(&v).ok())
     }
 
-    pub fn save_serie_info_for_all_series(&self, category_id: &str, serie: &SeriesInfo) {
-        let key = format!("serie_{}_{}", category_id, serie.series_id);
-        let serialized = bincode::serialize(serie).expect("Failed to serialize movie");
-        self.db
-            .insert(key, serialized)
-            .expect("Failed to save movie");
-        log::info!("Saved movie {} under category {}", serie.name, category_id);
-    }
-
-    pub fn get_serie_info_for_all_series(&self, category_id: &str) -> Vec<SeriesInfo> {
-        log::info!("[DB] Get Series Streams for category {}", category_id);
-        let prefix = format!("serie_{}_", category_id);
-
+    fn scan_bin<T: DeserializeOwned>(&self, prefix: &str) -> Vec<T> {
         self.db
             .scan_prefix(prefix)
-            .filter_map(|item| {
-                if let Ok((key, value)) = item {
-                    log::info!("Key: {:?}", key);
-                    bincode::deserialize::<SeriesInfo>(&value).ok()
-                } else {
-                    None
-                }
-            })
+            .values()
+            .filter_map(|v| v.ok().and_then(|v| bincode::deserialize(&v).ok()))
             .collect()
     }
 
-    pub fn get_serie_info_for_serie(&self, category_id: &str, serie_id: &i64) -> Option<SeriesInfo> {
-        log::info!("[DB] Get Serie info for  {} {}", category_id, serie_id);
-        let key = format!("serie_{}_{}", category_id, serie_id);
-        log::info!("Key: {}", key);
-        let sirie = self.db
-            .get(&key)
-            .ok()
-            .flatten()
-            .and_then(|v| bincode::deserialize(&v).ok());
-        log::info!("Serie: {:?}", sirie);
-        sirie
+    fn remove_prefix(&self, prefix: &str) {
+        let mut batch = sled::Batch::default();
+        for key in self.db.scan_prefix(prefix).keys().flatten() {
+            batch.remove(key);
+        }
+        if let Err(err) = self.db.apply_batch(batch) {
+            log::error!("[DB] Failed to clear {prefix}: {err}");
+        }
     }
+
+    /// Replaces every entry under `prefix` in one batch, so refreshed content drops items the
+    /// provider removed.
+    fn replace_prefix<T: Serialize>(&self, prefix: &str, items: impl Iterator<Item = (String, T)>) {
+        let mut batch = sled::Batch::default();
+        for key in self.db.scan_prefix(prefix).keys().flatten() {
+            batch.remove(key);
+        }
+        for (key, item) in items {
+            match bincode::serialize(&item) {
+                Ok(bytes) => batch.insert(key.as_bytes(), bytes),
+                Err(err) => log::warn!("[DB] Skipping {key}: {err}"),
+            }
+        }
+        if let Err(err) = self.db.apply_batch(batch) {
+            log::error!("[DB] Failed to save {prefix}: {err}");
+        }
+    }
+
+    pub fn flush(&self) {
+        if let Err(err) = self.db.flush() {
+            log::error!("[DB] Flush failed: {err}");
+        }
+    }
+
+    // Credentials -----------------------------------------------------------------------
+
+    pub fn credentials(&self) -> Credentials {
+        Credentials {
+            url: self.get("api_url").unwrap_or_default(),
+            username: self.get("username").unwrap_or_default(),
+            password: self.get("password").unwrap_or_default(),
+        }
+    }
+
+    pub fn save_credentials(&self, creds: &Credentials) {
+        self.save("api_url", &creds.url);
+        self.save("username", &creds.username);
+        self.save("password", &creds.password);
+    }
+
+    pub fn account_info(&self) -> Option<AccountInfo> {
+        self.get("account_info")
+    }
+
+    pub fn save_account_info(&self, info: &AccountInfo) {
+        self.save("account_info", info);
+    }
+
+    pub fn last_refresh(&self) -> Option<u64> {
+        self.get("last_refresh")
+    }
+
+    pub fn mark_refreshed(&self) {
+        self.save("last_refresh", &now_secs());
+    }
+
+    // Categories ------------------------------------------------------------------------
+
+    pub fn save_live_categories(&self, categories: &[Category]) {
+        self.put_bin("live_categories", &categories);
+    }
+
+    pub fn get_live_categories(&self) -> Vec<Category> {
+        self.get_bin("live_categories").unwrap_or_default()
+    }
+
+    pub fn save_movies_categories(&self, categories: &[Category]) {
+        self.put_bin("movies_categories", &categories);
+    }
+
+    pub fn get_movies_categories(&self) -> Vec<Category> {
+        self.get_bin("movies_categories").unwrap_or_default()
+    }
+
+    pub fn save_series_categories(&self, categories: &[Category]) {
+        self.put_bin("series_categories", &categories);
+    }
+
+    pub fn get_series_categories(&self) -> Vec<Category> {
+        self.get_bin("series_categories").unwrap_or_default()
+    }
+
+    // Streams ---------------------------------------------------------------------------
+
+    pub fn replace_live_streams(&self, streams: Vec<LiveStream>) {
+        self.replace_prefix(
+            "live_stream_",
+            streams.into_iter().map(|s| {
+                let category = s.category_id.clone().unwrap_or_default();
+                (format!("live_stream_{}_{}", category, s.stream_id), s)
+            }),
+        );
+    }
+
+    pub fn get_live_streams(&self, category_id: &str) -> Vec<LiveStream> {
+        let mut streams: Vec<LiveStream> = self.scan_bin(&format!("live_stream_{category_id}_"));
+        streams.sort_by_key(|s| s.num);
+        streams
+    }
+
+    pub fn get_live_stream(&self, category_id: &str, stream_id: u32) -> Option<LiveStream> {
+        self.get_bin(&format!("live_stream_{category_id}_{stream_id}"))
+    }
+
+    pub fn replace_movies(&self, movies: Vec<Movie>) {
+        self.replace_prefix(
+            "movie_",
+            movies
+                .into_iter()
+                .map(|m| (format!("movie_{}_{}", m.category_id, m.stream_id), m)),
+        );
+    }
+
+    /// Movies of a category, newest first.
+    pub fn get_movies_streams(&self, category_id: &str) -> Vec<Movie> {
+        let mut movies: Vec<Movie> = self.scan_bin(&format!("movie_{category_id}_"));
+        movies.sort_by(|a, b| b.added.cmp(&a.added));
+        movies
+    }
+
+    pub fn get_all_movies(&self) -> Vec<Movie> {
+        self.scan_bin("movie_")
+    }
+
+    pub fn get_individual_movie(&self, category_id: &str, stream_id: u32) -> Option<Movie> {
+        self.get_bin(&format!("movie_{category_id}_{stream_id}"))
+    }
+
+    pub fn replace_series(&self, series: Vec<SeriesInfo>) {
+        self.replace_prefix(
+            "serie_",
+            series.into_iter().map(|s| {
+                let category = s.category_id.clone().unwrap_or_default();
+                (format!("serie_{}_{}", category, s.series_id), s)
+            }),
+        );
+    }
+
+    /// Series of a category, most recently updated first.
+    pub fn get_series_list(&self, category_id: &str) -> Vec<SeriesInfo> {
+        let mut series: Vec<SeriesInfo> = self.scan_bin(&format!("serie_{category_id}_"));
+        series.sort_by(|a, b| b.last_modified.cmp(&a.last_modified));
+        series
+    }
+
+    pub fn get_all_series(&self) -> Vec<SeriesInfo> {
+        self.scan_bin("serie_")
+    }
+
+    pub fn get_serie_info_for_serie(&self, category_id: &str, serie_id: i64) -> Option<SeriesInfo> {
+        self.get_bin(&format!("serie_{category_id}_{serie_id}"))
+    }
+
+    // Details (cached `get_series_info` / `get_vod_info`) --------------------------------
+
+    pub fn save_series_details(&self, series_id: i64, series: &Series) {
+        self.put_bin(&format!("series_details_{series_id}"), series);
+    }
+
+    pub fn get_series_details(&self, series_id: i64) -> Option<Series> {
+        self.get_bin(&format!("series_details_{series_id}"))
+    }
+
+    pub fn save_movie_details(&self, stream_id: u32, details: &MovieDetails) {
+        self.put_bin(&format!("vod_details_{stream_id}"), details);
+    }
+
+    pub fn get_movie_details(&self, stream_id: u32) -> Option<MovieDetails> {
+        self.get_bin(&format!("vod_details_{stream_id}"))
+    }
+
+    // Downloads and watched marks -------------------------------------------------------
 
     pub fn save_download(&self, stream_id: u32, file_path: &str) {
-        let key = format!("download_{}", stream_id);
-        self.save(&key, &file_path);
+        self.save(&format!("download_{stream_id}"), &file_path);
     }
 
-    pub fn get_download_path(&self, stream_id: &u32) -> Option<String> {
-        let key = format!("download_{}", stream_id);
-        self.get(&key)
+    /// Path of a finished download, if the file is still on disk.
+    pub fn get_download_path(&self, stream_id: u32) -> Option<String> {
+        self.get::<String>(&format!("download_{stream_id}"))
+            .filter(|path| std::path::Path::new(path).exists())
     }
 
-    pub fn remove_download_path(&self, stream_id: &u32) -> Option<String> {
-        let key = format!("download_{}", stream_id);
-        self.db
-            .remove(&key)
-            .ok()
-            .flatten()
-            .and_then(|v| serde_json::from_slice(&v).ok())
+    pub fn remove_download(&self, stream_id: u32) {
+        if let Some(path) = self.get::<String>(&format!("download_{stream_id}")) {
+            if let Err(err) = std::fs::remove_file(&path) {
+                log::warn!("[DB] Could not delete {path}: {err}");
+            }
+        }
+        let _ = self.db.remove(format!("download_{stream_id}"));
     }
 
-    pub fn is_downloaded(&self, stream_id: &u32) -> Option<String> {
-        let key = format!("download_{}", stream_id);
-        self.get::<String>(&key)
+    pub fn save_watched(&self, stream_id: u32) {
+        self.save(&format!("watched_{stream_id}"), &true);
     }
 
-    pub fn save_watched(&self, stream_id: &u32) {
-        let key = format!("watched_{}", stream_id);
-        self.save(&key, &true);
+    pub fn is_watched(&self, stream_id: u32) -> bool {
+        self.get::<bool>(&format!("watched_{stream_id}")).unwrap_or(false)
     }
 
-    pub fn is_watched(&self, stream_id: &u32) -> Option<bool> {
-        let key = format!("watched_{}", stream_id);
-        self.get::<bool>(&key)
+    // Recently watched ------------------------------------------------------------------
+
+    pub fn save_recently_watched_movie(&self, category_id: &str, stream_id: u32) {
+        self.put_bin(
+            &format!("recently_watched_movie_{category_id}_{stream_id}"),
+            &RecentlyWatchedMovie {
+                category_id: category_id.to_string(),
+                stream_id,
+                watched_at: now_secs(),
+            },
+        );
     }
 
-    pub fn save_recently_watched_movie(&self, category_id: &str, stream_id: &u32) {
-        log::info!("[DB] Save Recently Watched Movie.");
-        let key = format!("recently_watched_movie_{}_{}", category_id, stream_id);
-        let serialized = bincode::serialize(&RecentlyWatchedMovie {
-            category_id: category_id.to_string(),
-            stream_id: *stream_id,
-        })
-        .expect("Failed to serialize stream id");
-        self.db
-            .insert(key, serialized)
-            .expect("Failed to save recently watched movie");
-    }
-
-    pub fn get_recently_watched_movies_helper(&self) -> Vec<RecentlyWatchedMovie> {
-        // log::info!("[DB] Get Recently Watched Movies.");
-        let prefix = format!("recently_watched_movie_");
-
-        self.db
-            .scan_prefix(prefix)
-            .filter_map(|item| {
-                if let Ok((_, value)) = item {
-                    bincode::deserialize::<RecentlyWatchedMovie>(&value).ok()
-                } else {
-                    None
-                }
-            })
-            .collect()
-    }
-
+    /// Most recent first. Entries written before timestamps existed sort last.
     pub fn get_recently_watched_movies(&self) -> Vec<Movie> {
-        log::info!("[DB] Get Recently Watched Movies.");
-        let recently_wathced_movies = self.get_recently_watched_movies_helper();
-        recently_wathced_movies
-            .iter()
-            .filter_map(|movie| self.get_individual_movie(&movie.category_id, &movie.stream_id))
-            .collect()
-
-    }
-
-    pub fn save_recently_watched_serie(&self, category_id: &str, id: &i64) {
-        log::info!("[DB] Save Recently Watched Serie.");
-        let key = format!("recently_watched_serie_{}_{}", category_id, id);
-        log::info!("Key: {}", key);
-        let serialized = bincode::serialize(&RecentlyWatchedSerie {
-            category_id: category_id.to_string(),
-            id: *id,
-        })
-        .expect("Failed to serialize stream id");
-        self.db
-            .insert(key, serialized)
-            .expect("Failed to save recently watched serie");
-    }
-
-    pub fn get_recently_watched_series_helper(&self) -> Vec<RecentlyWatchedSerie> {
-        // log::info!("[DB] Get Recently Watched Series.");
-        let prefix = format!("recently_watched_serie_");
-
-        self.db
-            .scan_prefix(prefix)
-            .filter_map(|item| {
-                if let Ok((_, value)) = item {
-                    bincode::deserialize::<RecentlyWatchedSerie>(&value).ok()
-                } else {
-                    None
-                }
+        #[derive(Deserialize)]
+        struct Legacy {
+            category_id: String,
+            stream_id: u32,
+        }
+        let mut entries: Vec<RecentlyWatchedMovie> = self
+            .db
+            .scan_prefix("recently_watched_movie_")
+            .values()
+            .flatten()
+            .filter_map(|v| {
+                bincode::deserialize::<RecentlyWatchedMovie>(&v).ok().or_else(|| {
+                    bincode::deserialize::<Legacy>(&v)
+                        .ok()
+                        .map(|l| RecentlyWatchedMovie {
+                            category_id: l.category_id,
+                            stream_id: l.stream_id,
+                            watched_at: 0,
+                        })
+                })
             })
+            .collect();
+        entries.sort_by(|a, b| b.watched_at.cmp(&a.watched_at));
+        entries
+            .iter()
+            .filter_map(|e| self.get_individual_movie(&e.category_id, e.stream_id))
             .collect()
+    }
+
+    pub fn save_recently_watched_serie(&self, category_id: &str, id: i64) {
+        self.put_bin(
+            &format!("recently_watched_serie_{category_id}_{id}"),
+            &RecentlyWatchedSerie {
+                category_id: category_id.to_string(),
+                id,
+                watched_at: now_secs(),
+            },
+        );
     }
 
     pub fn get_recently_watched_series(&self) -> Vec<SeriesInfo> {
-        log::info!("[DB] Get Recently Watched Series.");
-        let recently_wathced_movies = self.get_recently_watched_series_helper();
-        recently_wathced_movies
+        #[derive(Deserialize)]
+        struct Legacy {
+            category_id: String,
+            id: i64,
+        }
+        let mut entries: Vec<RecentlyWatchedSerie> = self
+            .db
+            .scan_prefix("recently_watched_serie_")
+            .values()
+            .flatten()
+            .filter_map(|v| {
+                bincode::deserialize::<RecentlyWatchedSerie>(&v).ok().or_else(|| {
+                    bincode::deserialize::<Legacy>(&v)
+                        .ok()
+                        .map(|l| RecentlyWatchedSerie {
+                            category_id: l.category_id,
+                            id: l.id,
+                            watched_at: 0,
+                        })
+                })
+            })
+            .collect();
+        entries.sort_by(|a, b| b.watched_at.cmp(&a.watched_at));
+        entries
             .iter()
-            .flat_map(|serie: &RecentlyWatchedSerie| self.get_serie_info_for_serie(&serie.category_id, &serie.id))
+            .filter_map(|e| self.get_serie_info_for_serie(&e.category_id, e.id))
             .collect()
     }
-    
+
+    pub fn clear_recently_watched(&self) {
+        self.remove_prefix("recently_watched_");
+    }
+
+    // Favorites -------------------------------------------------------------------------
+
+    fn favorite_key(kind: FavoriteKind, id: i64) -> String {
+        format!("favorite_{kind:?}_{id}")
+    }
+
+    pub fn is_favorite(&self, kind: FavoriteKind, id: i64) -> bool {
+        self.db
+            .contains_key(Self::favorite_key(kind, id))
+            .unwrap_or(false)
+    }
+
+    /// Returns the new state.
+    pub fn toggle_favorite(&self, kind: FavoriteKind, category_id: &str, id: i64) -> bool {
+        let key = Self::favorite_key(kind, id);
+        if self.db.contains_key(&key).unwrap_or(false) {
+            let _ = self.db.remove(&key);
+            false
+        } else {
+            self.put_bin(
+                &key,
+                &Favorite {
+                    kind,
+                    category_id: category_id.to_string(),
+                    id,
+                },
+            );
+            true
+        }
+    }
+
+    pub fn favorites(&self, kind: FavoriteKind) -> Vec<Favorite> {
+        self.scan_bin(&format!("favorite_{kind:?}_"))
+    }
+
+    pub fn favorite_movies(&self) -> Vec<Movie> {
+        self.favorites(FavoriteKind::Movie)
+            .iter()
+            .filter_map(|f| self.get_individual_movie(&f.category_id, f.id as u32))
+            .collect()
+    }
+
+    pub fn favorite_series(&self) -> Vec<SeriesInfo> {
+        self.favorites(FavoriteKind::Series)
+            .iter()
+            .filter_map(|f| self.get_serie_info_for_serie(&f.category_id, f.id))
+            .collect()
+    }
+
+    pub fn favorite_live_streams(&self) -> Vec<LiveStream> {
+        self.favorites(FavoriteKind::Live)
+            .iter()
+            .filter_map(|f| self.get_live_stream(&f.category_id, f.id as u32))
+            .collect()
+    }
 }

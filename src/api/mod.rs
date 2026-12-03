@@ -1,9 +1,5 @@
-// Re-export the client module
-pub mod client;
+mod client;
+mod error;
 
-// Re-export the error module
-pub mod error;
-
-// Re-export commonly used types and functions
-pub use client::*;
-pub use error::*;
+pub use client::{fetch_image, http_client, parse_list, Credentials, Xtream};
+pub use error::ApiError;

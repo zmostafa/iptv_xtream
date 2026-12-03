@@ -1,6 +1,6 @@
 use sled::Db;
-use std::io;
 
+/// Raw poster/icon bytes keyed by URL, so posters are only downloaded once.
 #[derive(Debug, Clone)]
 pub struct ImageCache {
     db: Db,
@@ -8,28 +8,18 @@ pub struct ImageCache {
 
 impl ImageCache {
     pub fn new(path: &str) -> Self {
-        log::info!("[DB] Start Image Cache DB.");
-        let db = sled::open(path).expect("Failed to open database");
+        log::info!("[DB] Opening image cache {path}");
+        let db = sled::open(path).expect("Failed to open image cache");
         ImageCache { db }
     }
 
-    pub fn save_image(&self, key: &str, image_data: &[u8]) -> io::Result<()> {
-        log::info!("Storing image in cache: {}", key);
-        self.db.insert(key, image_data)?;
-        Ok(())
-    }
-
-    pub fn load_image(&self, key: &str) -> io::Result<Vec<u8>> {
-        log::info!("Retrieving image from cache: {}", key);
-        if let Some(image_data) = self.db.get(key)? {
-            Ok(image_data.to_vec())
-        } else {
-            Ok(vec![])
+    pub fn save_image(&self, key: &str, image_data: &[u8]) {
+        if let Err(err) = self.db.insert(key, image_data) {
+            log::error!("[DB] Failed to cache image {key}: {err}");
         }
     }
 
-    pub fn is_cached(&self, key: &str) -> bool {
-        log::info!("Checking if image is cached: {}", key);
-        self.db.contains_key(key).unwrap_or(false)
+    pub fn load_image(&self, key: &str) -> Option<Vec<u8>> {
+        self.db.get(key).ok().flatten().map(|v| v.to_vec())
     }
 }

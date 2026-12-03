@@ -1,177 +1,147 @@
-use serde::{Deserialize, Deserializer, Serialize, Serializer};
-use std::collections::HashMap;
+use super::{de, display};
+use serde::{Deserialize, Serialize};
 
-#[derive(Debug, Deserialize, Serialize)]
-pub struct Category {
-    pub category_id: String,
-    pub category_name: String,
-    pub parent_id: u32,
-}
-
-#[derive(Debug, Deserialize, Serialize, Clone)]
+#[derive(Debug, Clone, Default, Deserialize, Serialize)]
+#[serde(default)]
 pub struct Movie {
+    #[serde(deserialize_with = "de::u32")]
     pub num: u32,
+    #[serde(deserialize_with = "de::string")]
     pub name: String,
-    pub stream_type: String,
+    #[serde(deserialize_with = "de::u32")]
     pub stream_id: u32,
+    #[serde(deserialize_with = "de::string")]
     pub stream_icon: String,
-    // Rating is sometimes float not a string which breaks serialzation
-    // pub rating: StringOrFloat,
+    #[serde(deserialize_with = "de::f32")]
     pub rating_5based: f32,
-    pub added: Option<String>,
-    pub is_adult: String,
+    #[serde(deserialize_with = "de::i64")]
+    pub added: i64,
+    #[serde(deserialize_with = "de::string")]
     pub category_id: String,
+    #[serde(deserialize_with = "de::string")]
     pub container_extension: String,
-    pub custom_sid: String,
+    #[serde(deserialize_with = "de::string")]
     pub direct_source: String,
+    /// Out of 10; arrives as a string, number or null.
+    #[serde(deserialize_with = "de::string")]
+    pub rating: String,
+    #[serde(deserialize_with = "de::u32")]
+    pub is_adult: u32,
 }
 
-#[derive(Debug)]
-pub enum StringOrFloat {
-    String(String),
-    Float(f64),
-}
+impl Movie {
+    pub fn poster(&self) -> Option<&str> {
+        display::image_url(&self.stream_icon)
+    }
 
-impl Serialize for StringOrFloat {
-    fn serialize<S>(&self, serializer: S) -> Result<S::Ok, S::Error>
-    where
-        S: Serializer,
-    {
-        match self {
-            StringOrFloat::String(s) => serializer.serialize_str(s),
-            StringOrFloat::Float(f) => serializer.serialize_f64(*f),
-        }
+    pub fn rating(&self) -> Option<f32> {
+        display::rating10(&self.rating, self.rating_5based)
+    }
+
+    pub fn year(&self) -> Option<u16> {
+        display::year("", &self.name)
     }
 }
 
-impl<'de> Deserialize<'de> for StringOrFloat {
-    fn deserialize<D>(deserializer: D) -> Result<Self, D::Error>
-    where
-        D: Deserializer<'de>,
-    {
-        let value: serde_json::Value = Deserialize::deserialize(deserializer)?;
-        if let Some(s) = value.as_str() {
-            Ok(StringOrFloat::String(s.to_string()))
-        } else if let Some(f) = value.as_f64() {
-            Ok(StringOrFloat::Float(f))
-        } else {
-            Err(serde::de::Error::custom("Expected string or float"))
-        }
-    }
-}
-
-#[derive(Serialize, Deserialize, Debug)]
+#[derive(Serialize, Deserialize, Debug, Clone)]
 pub struct RecentlyWatchedMovie {
     pub category_id: String,
     pub stream_id: u32,
+    pub watched_at: u64,
 }
 
-#[derive(Debug, Serialize, Deserialize)]
-pub struct MovieResponse {
+/// Response of `get_vod_info`.
+#[derive(Debug, Clone, Default, Deserialize, Serialize)]
+#[serde(default)]
+pub struct MovieDetails {
+    #[serde(deserialize_with = "de::object_or_default")]
     pub info: MovieInfo,
-    pub movie_data: MovieData,
 }
 
-#[derive(Debug, Serialize, Deserialize)]
+#[derive(Debug, Clone, Default, Deserialize, Serialize)]
+#[serde(default)]
 pub struct MovieInfo {
+    #[serde(deserialize_with = "de::string")]
     pub movie_image: String,
-    pub tmdb_id: String,
-    pub backdrop: String,
-    pub youtube_trailer: String,
-    pub genre: String,
-    pub plot: String,
-    pub cast: String,
-    pub rating: String,
-    pub director: String,
-    pub releasedate: String,
+    #[serde(deserialize_with = "de::string_list")]
     pub backdrop_path: Vec<String>,
-    pub duration_secs: u64,
+    #[serde(deserialize_with = "de::string")]
+    pub backdrop: String,
+    // Providers send either or both spellings of these, so they can't be serde aliases
+    // (a duplicate key would fail the whole object).
+    #[serde(deserialize_with = "de::string")]
+    pub plot: String,
+    #[serde(deserialize_with = "de::string")]
+    pub description: String,
+    #[serde(deserialize_with = "de::string")]
+    pub cast: String,
+    #[serde(deserialize_with = "de::string")]
+    pub actors: String,
+    #[serde(deserialize_with = "de::string")]
+    pub director: String,
+    #[serde(deserialize_with = "de::string")]
+    pub genre: String,
+    #[serde(deserialize_with = "de::string")]
+    pub releasedate: String,
+    #[serde(deserialize_with = "de::string")]
+    pub release_date: String,
+    #[serde(deserialize_with = "de::string")]
+    pub rating: String,
+    #[serde(deserialize_with = "de::string")]
     pub duration: String,
-    pub video: VideoInfo,
-    pub audio: AudioInfo,
-    pub bitrate: u64,
+    #[serde(deserialize_with = "de::u32")]
+    pub duration_secs: u32,
+    #[serde(deserialize_with = "de::string")]
+    pub youtube_trailer: String,
+    #[serde(deserialize_with = "de::string")]
+    pub tmdb_id: String,
 }
 
-#[derive(Debug, Serialize, Deserialize)]
-pub struct VideoInfo {
-    pub index: u64,
-    pub codec_name: String,
-    pub codec_long_name: String,
-    pub profile: String,
-    pub codec_type: String,
-    pub codec_time_base: String,
-    pub codec_tag_string: String,
-    pub codec_tag: String,
-    pub width: u64,
-    pub height: u64,
-    pub coded_width: u64,
-    pub coded_height: u64,
-    pub has_b_frames: u64,
-    pub pix_fmt: String,
-    pub level: u64,
-    pub color_range: String,
-    pub chroma_location: String,
-    pub field_order: String,
-    pub refs: u64,
-    pub is_avc: String,
-    pub nal_length_size: String,
-    pub r_frame_rate: String,
-    pub avg_frame_rate: String,
-    pub time_base: String,
-    pub start_pts: u64,
-    pub start_time: String,
-    pub bits_per_raw_sample: String,
-    pub disposition: Disposition,
-    pub tags: HashMap<String, String>,
+fn first<'a>(a: &'a str, b: &'a str) -> Option<&'a str> {
+    display::present(a).or_else(|| display::present(b))
 }
 
-#[derive(Debug, Serialize, Deserialize)]
-pub struct AudioInfo {
-    pub index: u64,
-    pub codec_name: String,
-    pub codec_long_name: String,
-    pub profile: String,
-    pub codec_type: String,
-    pub codec_time_base: String,
-    pub codec_tag_string: String,
-    pub codec_tag: String,
-    pub sample_fmt: String,
-    pub sample_rate: String,
-    pub channels: u64,
-    pub channel_layout: String,
-    pub bits_per_sample: u64,
-    pub r_frame_rate: String,
-    pub avg_frame_rate: String,
-    pub time_base: String,
-    pub start_pts: u64,
-    pub start_time: String,
-    pub disposition: Disposition,
-    pub tags: HashMap<String, String>,
-}
+impl MovieInfo {
+    pub fn plot(&self) -> Option<&str> {
+        first(&self.plot, &self.description)
+    }
 
-#[derive(Debug, Serialize, Deserialize)]
-pub struct Disposition {
-    pub default: u64,
-    pub dub: u64,
-    pub original: u64,
-    pub comment: u64,
-    pub lyrics: u64,
-    pub karaoke: u64,
-    pub forced: u64,
-    pub hearing_impaired: u64,
-    pub visual_impaired: u64,
-    pub clean_effects: u64,
-    pub attached_pic: u64,
-    pub timed_thumbnails: u64,
-}
+    pub fn cast(&self) -> Option<&str> {
+        first(&self.cast, &self.actors)
+    }
 
-#[derive(Debug, Serialize, Deserialize)]
-pub struct MovieData {
-    pub stream_id: u64,
-    pub name: String,
-    pub added: String,
-    pub category_id: String,
-    pub container_extension: String,
-    pub custom_sid: String,
-    pub direct_source: String,
+    pub fn release_date(&self) -> Option<&str> {
+        first(&self.releasedate, &self.release_date)
+    }
+
+    pub fn genre(&self) -> Option<&str> {
+        display::present(&self.genre)
+    }
+
+    pub fn director(&self) -> Option<&str> {
+        display::present(&self.director)
+    }
+
+    pub fn rating(&self) -> Option<f32> {
+        display::rating10(&self.rating, 0.0)
+    }
+
+    pub fn duration(&self) -> Option<String> {
+        display::duration(&self.duration, self.duration_secs.into())
+    }
+
+    pub fn poster(&self) -> Option<&str> {
+        display::image_url(&self.movie_image)
+    }
+
+    pub fn backdrop(&self) -> Option<&str> {
+        self.backdrop_path
+            .iter()
+            .find_map(|b| display::image_url(b))
+            .or_else(|| display::image_url(&self.backdrop))
+    }
+
+    pub fn trailer(&self) -> Option<&str> {
+        display::present(&self.youtube_trailer)
+    }
 }

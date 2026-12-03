@@ -1,0 +1,113 @@
+{
+ "info": {
+  "movie_image": "https://s2.imgltv.com/uploads/172073680150373.png",
+  "tmdb_id": "",
+  "backdrop": "https://s2.imgltv.com/uploads/172073680150373.png",
+  "youtube_trailer": "",
+  "genre": "",
+  "plot": "مباراة إنجلترا ضد هولندا فى اطار نصف نهائي يورو 2024",
+  "cast": "",
+  "rating": "",
+  "director": "",
+  "releasedate": "",
+  "backdrop_path": [
+   "https://s2.imgltv.com/uploads/172073680150373.png"
+  ],
+  "duration_secs": 6997,
+  "duration": "01:56:37",
+  "video": {
+   "index": 0,
+   "codec_name": "h264",
+   "codec_long_name": "H.264 / AVC / MPEG-4 AVC / MPEG-4 part 10",
+   "profile": "High",
+   "codec_type": "video",
+   "codec_time_base": "1/100",
+   "codec_tag_string": "[0][0][0][0]",
+   "codec_tag": "0x0000",
+   "width": 1920,
+   "height": 1080,
+   "coded_width": 1920,
+   "coded_height": 1088,
+   "has_b_frames": 2,
+   "pix_fmt": "yuv420p",
+   "level": 41,
+   "chroma_location": "left",
+   "field_order": "progressive",
+   "refs": 1,
+   "is_avc": "true",
+   "nal_length_size": "4",
+   "r_frame_rate": "50/1",
+   "avg_frame_rate": "50/1",
+   "time_base": "1/1000",
+   "start_pts": 0,
+   "start_time": "0.000000",
+   "bits_per_raw_sample": "8",
+   "disposition": {
+    "default": 1,
+    "dub": 0,
+    "original": 0,
+    "comment": 0,
+    "lyrics": 0,
+    "karaoke": 0,
+    "forced": 0,
+    "hearing_impaired": 0,
+    "visual_impaired": 0,
+    "clean_effects": 0,
+    "attached_pic": 0,
+    "timed_thumbnails": 0
+   },
+   "tags": {
+    "HANDLER_NAME": "h264#video@GPAC0.7.2-DEV-rev79-geb669f9-master",
+    "DURATION": "01:56:37.040000000"
+   }
+  },
+  "audio": {
+   "index": 1,
+   "codec_name": "aac",
+   "codec_long_name": "AAC (Advanced Audio Coding)",
+   "profile": "LC",
+   "codec_type": "audio",
+   "codec_time_base": "1/44100",
+   "codec_tag_string": "[0][0][0][0]",
+   "codec_tag": "0x0000",
+   "sample_fmt": "fltp",
+   "sample_rate": "44100",
+   "channels": 2,
+   "channel_layout": "stereo",
+   "bits_per_sample": 0,
+   "r_frame_rate": "0/0",
+   "avg_frame_rate": "0/0",
+   "time_base": "1/1000",
+   "start_pts": 0,
+   "start_time": "0.000000",
+   "disposition": {
+    "default": 1,
+    "dub": 0,
+    "original": 0,
+    "comment": 0,
+    "lyrics": 0,
+    "karaoke": 0,
+    "forced": 0,
+    "hearing_impaired": 0,
+    "visual_impaired": 0,
+    "clean_effects": 0,
+    "attached_pic": 0,
+    "timed_thumbnails": 0
+   },
+   "tags": {
+    "language": "ara",
+    "DURATION": "01:56:37.147000000"
+   }
+  },
+  "bitrate": 1629
+ },
+ "movie_data": {
+  "stream_id": 665349,
+  "name": "هولندا x إنجلترا",
+  "added": "1720736723",
+  "category_id": "841",
+  "container_extension": "mkv",
+  "custom_sid": "",
+  "direct_source": ""
+ }
+}

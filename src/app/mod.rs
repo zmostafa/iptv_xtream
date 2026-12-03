@@ -1,4 +1,8 @@
+pub mod images;
+pub mod rtl;
 pub mod state;
-pub mod views;
+mod video;
+mod views;
+mod widgets;
 
-pub use state::{AppView, IPTVApp};
+pub use state::IPTVApp;
