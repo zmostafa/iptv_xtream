@@ -427,10 +427,15 @@ export component ProgressBar inherits Rectangle {
 
 export component LoadingDots {
     in property <color> color: Theme.accent;
-    width: 36px;
-    height: 8px;
+    min-width: 36px;
+    preferred-width: 36px;
+    horizontal-stretch: 0;
+    min-height: 8px;
+    preferred-height: 8px;
+    vertical-stretch: 0;
     for i in 3: Rectangle {
-        x: i * 14px;
+        x: (root.width - 36px) / 2 + i * 14px;
+        y: (root.height - 8px) / 2;
         width: 8px;
         height: 8px;
         border-radius: 4px;

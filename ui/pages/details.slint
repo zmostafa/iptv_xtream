@@ -296,7 +296,7 @@ component EpisodeItem inherits Rectangle {
                     text: root.number;
                     color: Theme.accent.brighter(0.5);
                     font-weight: 800;
-                    horizontal-stretch: 0;
+                    width: self.preferred-width;
                 }
                 Text {
                     text: root.title;
@@ -304,6 +304,7 @@ component EpisodeItem inherits Rectangle {
                     font-weight: 600;
                     overflow: elide;
                     horizontal-alignment: start;
+                    horizontal-stretch: 1;
                 }
                 if root.watched: Icon {
                     path: Icons.check-circle;

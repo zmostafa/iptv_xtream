@@ -7,6 +7,7 @@
 //!   `login=<url> <user> <pass>` (for a local test server).
 //! - `XTREAM_SCREENSHOT=out.png` (after `XTREAM_SCREENSHOT_AFTER` seconds, default 6) saves
 //!   the window and quits.
+//! - `XTREAM_WINDOW_SIZE=390x844` resizes the window (logical pixels).
 
 use super::app::{App, Route, Target};
 use super::{Page, Store};
@@ -17,6 +18,20 @@ use std::rc::Rc;
 use std::time::Duration;
 
 pub fn start(app: &Rc<App>) {
+    if let Some((w, h)) = std::env::var("XTREAM_WINDOW_SIZE")
+        .ok()
+        .and_then(|s| s.split_once('x').map(|(w, h)| (w.parse::<f32>(), h.parse::<f32>())))
+        .and_then(|(w, h)| Some((w.ok()?, h.ok()?)))
+    {
+        let weak = app.ui.clone();
+        slint::Timer::single_shot(Duration::from_millis(1500), move || {
+            if let Some(ui) = weak.upgrade() {
+                ui.window().set_maximized(false);
+                ui.window().set_size(slint::LogicalSize::new(w, h));
+                log::info!("Window resized to {:?}", ui.window().size());
+            }
+        });
+    }
     if let Ok(open) = std::env::var("XTREAM_OPEN") {
         let app = app.clone();
         // After the initial route settles.
