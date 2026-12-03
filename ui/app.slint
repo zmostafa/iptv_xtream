@@ -1,0 +1,260 @@
+import "../assets/NotoSansArabic-Regular.ttf";
+import { Theme, Icons } from "theme.slint";
+import { Store } from "store.slint";
+import { Page } from "types.slint";
+import { Icon, IconButton, SearchField, LoadingDots } from "widgets.slint";
+import { LoginPage } from "pages/login.slint";
+import { DiscoverPage } from "pages/discover.slint";
+import { BrowsePage } from "pages/browse.slint";
+import { DetailsPage, SourcesSheet } from "pages/details.slint";
+import { SearchPage, LibraryPage, StremioPage } from "pages/library.slint";
+import { DownloadsPage } from "pages/downloads.slint";
+import { SettingsPage } from "pages/settings.slint";
+import { PlayerPage } from "pages/player.slint";
+
+export { Store, Theme }
+
+component NavItem inherits Rectangle {
+    in property <string> icon;
+    in property <string> label;
+    in property <Page> target;
+    in property <string> badge;
+    in property <brush> tint: Theme.accent;
+    property <bool> active: Store.page == target;
+    height: 44px;
+    border-radius: 12px;
+    background: active ? tint.with-alpha(0.2) : touch.has-hover ? Theme.surface-2 : transparent;
+    animate background { duration: 120ms; }
+    HorizontalLayout {
+        padding-left: Theme.compact ? 0px : 14px;
+        padding-right: 10px;
+        spacing: 14px;
+        alignment: Theme.compact ? center : start;
+        Icon {
+            y: (parent.height - self.height) / 2;
+            path: root.icon;
+            size: 22px;
+            color: active ? root.tint : Theme.text-dim;
+        }
+        if !Theme.compact: Text {
+            text: root.label;
+            color: active ? Theme.text : Theme.text-dim;
+            font-weight: active ? 700 : 500;
+            vertical-alignment: center;
+        }
+        if !Theme.compact && root.badge != "": Rectangle {
+            y: (parent.height - self.height) / 2;
+            height: 20px;
+            width: max(20px, badge-text.preferred-width + 10px);
+            border-radius: 10px;
+            background: Theme.pink;
+            badge-text := Text {
+                text: root.badge;
+                color: white;
+                font-size: 11px;
+                font-weight: 700;
+            }
+        }
+    }
+    touch := TouchArea {
+        mouse-cursor: pointer;
+        clicked => {
+            Store.navigate(root.target);
+        }
+    }
+}
+
+component Sidebar inherits Rectangle {
+    background: Theme.sidebar;
+    VerticalLayout {
+        padding: Theme.compact ? 8px : 16px;
+        padding-top: 20px;
+        spacing: 4px;
+        HorizontalLayout {
+            padding-bottom: 20px;
+            padding-left: Theme.compact ? 0px : 8px;
+            spacing: 12px;
+            alignment: Theme.compact ? center : start;
+            Rectangle {
+                width: 38px;
+                height: 38px;
+                border-radius: 11px;
+                background: Theme.accent-gradient;
+                drop-shadow-blur: 16px;
+                drop-shadow-color: Theme.accent.with-alpha(0.6);
+                Icon {
+                    path: Icons.play;
+                    size: 24px;
+                    color: white;
+                }
+            }
+            if !Theme.compact: Text {
+                text: "Xtream";
+                color: Theme.text;
+                font-size: 22px;
+                font-weight: 800;
+                vertical-alignment: center;
+            }
+        }
+        NavItem {
+            icon: Icons.home;
+            label: "Discover";
+            target: Page.discover;
+        }
+        NavItem {
+            icon: Icons.tv;
+            label: "Live TV";
+            target: Page.live;
+            tint: Theme.red;
+        }
+        NavItem {
+            icon: Icons.movie;
+            label: "Movies";
+            target: Page.movies;
+            tint: Theme.orange;
+        }
+        NavItem {
+            icon: Icons.series;
+            label: "Series";
+            target: Page.series;
+            tint: Theme.cyan;
+        }
+        NavItem {
+            icon: Icons.puzzle;
+            label: "Stremio";
+            target: Page.stremio;
+            tint: Theme.pink;
+        }
+        Rectangle {
+            height: 14px;
+        }
+        NavItem {
+            icon: Icons.search;
+            label: "Search";
+            target: Page.search;
+        }
+        NavItem {
+            icon: Icons.heart;
+            label: "My list";
+            target: Page.library;
+            tint: Theme.pink;
+        }
+        NavItem {
+            icon: Icons.download;
+            label: "Downloads";
+            target: Page.downloads;
+            tint: Theme.green;
+            badge: Store.active-downloads > 0 ? Store.active-downloads : "";
+        }
+        Rectangle { }
+        NavItem {
+            icon: Icons.settings;
+            label: "Settings";
+            target: Page.settings;
+        }
+    }
+}
+
+component TopBar inherits Rectangle {
+    height: 64px;
+    HorizontalLayout {
+        padding-left: Theme.compact ? 10px : 20px;
+        padding-right: Theme.compact ? 10px : 20px;
+        spacing: 12px;
+        if Store.can-go-back: IconButton {
+            y: (parent.height - self.height) / 2;
+            icon: Icons.back;
+            fill: Theme.surface-2;
+            clicked => {
+                Store.back();
+            }
+        }
+        if Store.page != Page.search: SearchField {
+            y: (parent.height - self.height) / 2;
+            max-width: 420px;
+            min-width: 140px;
+            horizontal-stretch: 1;
+            placeholder: "Search";
+            text <=> Store.search-text;
+            edited(text) => {
+                Store.navigate(Page.search);
+                Store.search-edited(text);
+            }
+        }
+        Rectangle { }
+        if Store.busy-text != "": HorizontalLayout {
+            spacing: 10px;
+            LoadingDots { }
+            if !Theme.compact: Text {
+                text: Store.busy-text;
+                color: Theme.text-dim;
+                vertical-alignment: center;
+                overflow: elide;
+            }
+        }
+    }
+}
+
+export component AppWindow inherits Window {
+    title: "Xtream";
+    preferred-width: 1280px;
+    preferred-height: 820px;
+    min-width: 360px;
+    min-height: 520px;
+    background: Theme.bg;
+    default-font-size: 14px;
+    icon: @image-url("../assets/tv.svg");
+
+    changed width => {
+        Theme.compact = self.width < 820px;
+    }
+    init => {
+        Theme.compact = self.width < 820px;
+    }
+
+    if Store.page == Page.login: LoginPage { }
+
+    if Store.page == Page.player: PlayerPage { }
+
+    if Store.page != Page.login && Store.page != Page.player: HorizontalLayout {
+        Sidebar {
+            width: Theme.compact ? 64px : 230px;
+        }
+        VerticalLayout {
+            TopBar { }
+            Rectangle {
+                if Store.page == Page.discover: DiscoverPage { }
+                if Store.page == Page.live || Store.page == Page.movies || Store.page == Page.series: BrowsePage { }
+                if Store.page == Page.details: DetailsPage { }
+                if Store.page == Page.search: SearchPage { }
+                if Store.page == Page.library: LibraryPage { }
+                if Store.page == Page.downloads: DownloadsPage { }
+                if Store.page == Page.stremio: StremioPage { }
+                if Store.page == Page.settings: SettingsPage { }
+            }
+        }
+    }
+
+    if Store.sources-visible: SourcesSheet { }
+
+    if Store.toast-text != "": Rectangle {
+        x: (parent.width - self.width) / 2;
+        y: parent.height - self.height - 28px;
+        width: min(parent.width - 40px, toast-text.preferred-width + 48px);
+        height: toast-text.preferred-height + 24px;
+        border-radius: 14px;
+        background: Store.toast-error ? #4a1620f0 : #1e2333f0;
+        border-width: 1px;
+        border-color: Store.toast-error ? Theme.red : Theme.accent;
+        drop-shadow-blur: 24px;
+        drop-shadow-color: #00000090;
+        toast-text := Text {
+            x: 24px;
+            width: parent.width - 48px;
+            text: Store.toast-text;
+            color: Theme.text;
+            wrap: word-wrap;
+            horizontal-alignment: center;
+        }
+    }
+}

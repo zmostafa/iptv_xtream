@@ -1,37 +1,69 @@
 use crate::db::Database;
-use isahc::HttpClient;
-use std::collections::HashMap;
+use isahc::config::Configurable;
+use isahc::{HttpClient, Request};
+use std::collections::BTreeMap;
 use std::io::{Read, Write};
 use std::path::{Path, PathBuf};
-use std::sync::atomic::{AtomicBool, AtomicU32, AtomicU8, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU64, AtomicU8, Ordering};
 use std::sync::{Arc, Mutex};
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum DownloadState {
+    Queued,
     Running,
     Done,
     Failed,
     Cancelled,
 }
 
-#[derive(Default)]
 pub struct Download {
-    /// Progress in 1/1000ths; stays 0 when the server sends no length.
-    permille: AtomicU32,
+    pub title: String,
+    received: AtomicU64,
+    /// 0 when the server sends no length.
+    total: AtomicU64,
     state: AtomicU8,
     cancel: AtomicBool,
+    error: Mutex<Option<String>>,
 }
 
 impl Download {
+    fn new(title: &str) -> Self {
+        Download {
+            title: title.to_string(),
+            received: AtomicU64::new(0),
+            total: AtomicU64::new(0),
+            state: AtomicU8::new(DownloadState::Queued as u8),
+            cancel: AtomicBool::new(false),
+            error: Mutex::new(None),
+        }
+    }
+
     pub fn progress(&self) -> f32 {
-        self.permille.load(Ordering::Relaxed) as f32 / 1000.0
+        let total = self.total.load(Ordering::Relaxed);
+        if total == 0 {
+            return 0.0;
+        }
+        (self.received.load(Ordering::Relaxed) as f64 / total as f64).min(1.0) as f32
+    }
+
+    pub fn received(&self) -> u64 {
+        self.received.load(Ordering::Relaxed)
+    }
+
+    pub fn total(&self) -> u64 {
+        self.total.load(Ordering::Relaxed)
+    }
+
+    pub fn error(&self) -> Option<String> {
+        self.error.lock().unwrap().clone()
     }
 
     pub fn state(&self) -> DownloadState {
         match self.state.load(Ordering::Relaxed) {
-            0 => DownloadState::Running,
-            1 => DownloadState::Done,
-            2 => DownloadState::Failed,
+            0 => DownloadState::Queued,
+            1 => DownloadState::Running,
+            2 => DownloadState::Done,
+            3 => DownloadState::Failed,
             _ => DownloadState::Cancelled,
         }
     }
@@ -43,10 +75,19 @@ impl Download {
 
 type Notify = Arc<dyn Fn() + Send + Sync>;
 
-/// Background downloads keyed by stream/episode id.
+struct Job {
+    url: String,
+    extension: String,
+    download: Arc<Download>,
+}
+
+/// Background downloads keyed by stream/episode id, run one at a time: Xtream accounts allow
+/// few connections, and a second one can get the account blocked while something is playing.
 #[derive(Clone)]
 pub struct Downloads {
-    active: Arc<Mutex<HashMap<u32, Arc<Download>>>>,
+    jobs: Arc<Mutex<BTreeMap<u32, Arc<Job>>>>,
+    order: Arc<Mutex<Vec<u32>>>,
+    slot: Arc<Mutex<()>>,
     client: HttpClient,
     db: Database,
     dir: PathBuf,
@@ -57,7 +98,9 @@ impl Downloads {
     /// `notify` is called (from download threads) whenever progress or state changes.
     pub fn new(client: HttpClient, db: Database, dir: &Path, notify: impl Fn() + Send + Sync + 'static) -> Self {
         Downloads {
-            active: Default::default(),
+            jobs: Default::default(),
+            order: Default::default(),
+            slot: Default::default(),
             client,
             db,
             dir: dir.to_path_buf(),
@@ -65,108 +108,183 @@ impl Downloads {
         }
     }
 
-    pub fn get(&self, id: u32) -> Option<Arc<Download>> {
-        self.active.lock().unwrap().get(&id).cloned()
+    pub fn dir(&self) -> &Path {
+        &self.dir
     }
 
-    pub fn is_running(&self, id: u32) -> bool {
-        self.get(id).is_some_and(|d| d.state() == DownloadState::Running)
+    pub fn get(&self, id: u32) -> Option<Arc<Download>> {
+        self.jobs.lock().unwrap().get(&id).map(|j| j.download.clone())
+    }
+
+    /// Downloads started this session, in the order they were added.
+    pub fn list(&self) -> Vec<(u32, Arc<Download>)> {
+        let jobs = self.jobs.lock().unwrap();
+        self.order
+            .lock()
+            .unwrap()
+            .iter()
+            .filter_map(|id| jobs.get(id).map(|j| (*id, j.download.clone())))
+            .collect()
+    }
+
+    pub fn is_active(&self, id: u32) -> bool {
+        self.get(id)
+            .is_some_and(|d| matches!(d.state(), DownloadState::Queued | DownloadState::Running))
     }
 
     pub fn running(&self) -> usize {
-        self.active
+        self.jobs
             .lock()
             .unwrap()
             .values()
-            .filter(|d| d.state() == DownloadState::Running)
+            .filter(|j| matches!(j.download.state(), DownloadState::Queued | DownloadState::Running))
             .count()
     }
 
     pub fn cancel(&self, id: u32) {
         if let Some(download) = self.get(id) {
             download.cancel.store(true, Ordering::Relaxed);
+            if download.state() == DownloadState::Queued {
+                download.set_state(DownloadState::Cancelled);
+            }
+        }
+        (self.notify)();
+    }
+
+    /// Forgets a finished/failed/cancelled entry (the file of a finished one stays).
+    pub fn dismiss(&self, id: u32) {
+        if self.is_active(id) {
+            return;
+        }
+        self.jobs.lock().unwrap().remove(&id);
+        self.order.lock().unwrap().retain(|i| *i != id);
+        (self.notify)();
+    }
+
+    /// Restarts a failed download; it resumes from the partial file when the server allows.
+    pub fn retry(&self, id: u32) {
+        let job = self.jobs.lock().unwrap().get(&id).cloned();
+        if let Some(job) = job {
+            self.start(id, job.url.clone(), &job.download.title, &job.extension);
         }
     }
 
     pub fn start(&self, id: u32, url: String, title: &str, extension: &str) {
-        if self.is_running(id) {
+        if self.is_active(id) {
             return;
         }
-        let download = Arc::new(Download::default());
-        self.active.lock().unwrap().insert(id, download.clone());
+        let job = Arc::new(Job {
+            url,
+            extension: extension.to_string(),
+            download: Arc::new(Download::new(title)),
+        });
+        self.jobs.lock().unwrap().insert(id, job.clone());
+        {
+            let mut order = self.order.lock().unwrap();
+            order.retain(|i| *i != id);
+            order.push(id);
+        }
+        (self.notify)();
 
-        let _ = std::fs::create_dir_all(&self.dir);
-        let target = self
-            .dir
-            .join(format!("{} [{id}].{}", sanitize_file_name(title), extension));
         let this = self.clone();
         std::thread::spawn(move || {
-            let result = this.run(&url, &target, &download);
-            match result {
+            let _slot = this.slot.lock().unwrap_or_else(|e| e.into_inner());
+            let download = &job.download;
+            if download.cancel.load(Ordering::Relaxed) {
+                download.set_state(DownloadState::Cancelled);
+                (this.notify)();
+                return;
+            }
+            download.set_state(DownloadState::Running);
+            (this.notify)();
+            let target = this.target_path(id, &download.title, &job.extension);
+            match this.run(&job.url, &target, download) {
                 Ok(()) => {
                     this.db.save_download(id, &target.to_string_lossy());
                     download.set_state(DownloadState::Done);
                     log::info!("[DOWNLOAD] Finished {}", target.display());
                 }
-                Err(err) if download.cancel.load(Ordering::Relaxed) => {
+                Err(_) if download.cancel.load(Ordering::Relaxed) => {
+                    let _ = std::fs::remove_file(target.with_extension("part"));
                     download.set_state(DownloadState::Cancelled);
-                    log::info!("[DOWNLOAD] Cancelled {}: {err}", target.display());
+                    log::info!("[DOWNLOAD] Cancelled {}", target.display());
                 }
                 Err(err) => {
-                    download.set_state(DownloadState::Failed);
                     log::error!("[DOWNLOAD] Failed {}: {err}", target.display());
+                    *download.error.lock().unwrap() = Some(err);
+                    download.set_state(DownloadState::Failed);
                 }
-            }
-            if download.state() != DownloadState::Failed {
-                this.active.lock().unwrap().remove(&id);
             }
             (this.notify)();
         });
     }
 
-    fn run(&self, url: &str, target: &Path, download: &Download) -> Result<(), String> {
-        let response = self.client.get(url).map_err(|e| e.to_string())?;
-        if !response.status().is_success() {
-            return Err(format!("HTTP {}", response.status()));
-        }
-        let total = response.body().len().unwrap_or(0);
-        let mut body = response.into_body();
+    fn target_path(&self, id: u32, title: &str, extension: &str) -> PathBuf {
+        let extension = if extension.trim().is_empty() { "mp4" } else { extension.trim() };
+        self.dir
+            .join(format!("{} [{id}].{extension}", sanitize_file_name(title)))
+    }
 
+    /// Streams `url` into `<target>.part`, resuming a previous partial file when the server
+    /// supports ranges, then renames it to `target`.
+    fn run(&self, url: &str, target: &Path, download: &Download) -> Result<(), String> {
+        std::fs::create_dir_all(&self.dir).map_err(|e| e.to_string())?;
         let partial = target.with_extension("part");
-        let mut file = std::fs::File::create(&partial).map_err(|e| e.to_string())?;
+        let existing = std::fs::metadata(&partial).map(|m| m.len()).unwrap_or(0);
+
+        let mut request = Request::get(url);
+        if existing > 0 {
+            request = request.header("Range", format!("bytes={existing}-"));
+        }
+        let request = request
+            .redirect_policy(isahc::config::RedirectPolicy::Follow)
+            .body(())
+            .map_err(|e| e.to_string())?;
+        let response = self.client.send(request).map_err(|e| e.to_string())?;
+        let status = response.status();
+        if status.as_u16() == 416 && existing > 0 {
+            // The partial file is already complete.
+            return std::fs::rename(&partial, target).map_err(|e| e.to_string());
+        }
+        if !status.is_success() {
+            return Err(format!("HTTP {status}"));
+        }
+        let resumed = status.as_u16() == 206;
+        let length = response.body().len().unwrap_or(0);
+        let start = if resumed { existing } else { 0 };
+        download.received.store(start, Ordering::Relaxed);
+        download
+            .total
+            .store(if length > 0 { start + length } else { 0 }, Ordering::Relaxed);
+
+        let mut file = std::fs::OpenOptions::new()
+            .create(true)
+            .write(true)
+            .append(resumed)
+            .truncate(!resumed)
+            .open(&partial)
+            .map_err(|e| e.to_string())?;
+        let mut body = response.into_body();
         let mut buffer = vec![0u8; 256 * 1024];
-        let mut received: u64 = 0;
-        let mut last_reported = 0;
-        let result = loop {
+        let mut last_reported = 0u64;
+        loop {
             if download.cancel.load(Ordering::Relaxed) {
-                break Err("cancelled".to_string());
+                return Err("cancelled".into());
             }
             let n = match body.read(&mut buffer) {
-                Ok(0) => break Ok(()),
+                Ok(0) => break,
                 Ok(n) => n,
-                Err(e) => break Err(e.to_string()),
+                Err(e) => return Err(e.to_string()),
             };
-            if let Err(e) = file.write_all(&buffer[..n]) {
-                break Err(e.to_string());
-            }
-            received += n as u64;
-            if total > 0 {
-                let permille = (received * 1000 / total).min(1000) as u32;
-                download.permille.store(permille, Ordering::Relaxed);
-                if permille != last_reported {
-                    last_reported = permille;
-                    (self.notify)();
-                }
-            }
-        };
-        drop(file);
-        match result {
-            Ok(()) => std::fs::rename(&partial, target).map_err(|e| e.to_string()),
-            Err(err) => {
-                let _ = std::fs::remove_file(&partial);
-                Err(err)
+            file.write_all(&buffer[..n]).map_err(|e| e.to_string())?;
+            let received = download.received.fetch_add(n as u64, Ordering::Relaxed) + n as u64;
+            if received - last_reported >= 2 * 1024 * 1024 {
+                last_reported = received;
+                (self.notify)();
             }
         }
+        drop(file);
+        std::fs::rename(&partial, target).map_err(|e| e.to_string())
     }
 }
 
@@ -181,5 +299,21 @@ pub fn sanitize_file_name(name: &str) -> String {
         "download".to_string()
     } else {
         trimmed.chars().take(120).collect()
+    }
+}
+
+/// "1.4 GB", "820 MB".
+pub fn format_size(bytes: u64) -> String {
+    const UNITS: [&str; 4] = ["B", "KB", "MB", "GB"];
+    let mut value = bytes as f64;
+    let mut unit = 0;
+    while value >= 1024.0 && unit < UNITS.len() - 1 {
+        value /= 1024.0;
+        unit += 1;
+    }
+    if unit >= 3 {
+        format!("{value:.1} {}", UNITS[unit])
+    } else {
+        format!("{value:.0} {}", UNITS[unit])
     }
 }

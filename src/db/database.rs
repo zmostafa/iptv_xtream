@@ -46,8 +46,8 @@ fn now_secs() -> u64 {
 }
 
 impl Database {
-    pub fn new(path: &str) -> Self {
-        log::info!("[DB] Opening {path}");
+    pub fn new(path: &std::path::Path) -> Self {
+        log::info!("[DB] Opening {}", path.display());
         let db = sled::open(path).expect("Failed to open database");
         let database = Database { db };
         database.migrate();
@@ -100,6 +100,16 @@ impl Database {
             .scan_prefix(prefix)
             .values()
             .filter_map(|v| v.ok().and_then(|v| bincode::deserialize(&v).ok()))
+            .collect()
+    }
+
+    /// Keys under `prefix`, without reading the values.
+    pub fn keys_with_prefix(&self, prefix: &str) -> Vec<String> {
+        self.db
+            .scan_prefix(prefix)
+            .keys()
+            .flatten()
+            .filter_map(|k| String::from_utf8(k.to_vec()).ok())
             .collect()
     }
 
@@ -290,10 +300,39 @@ impl Database {
         self.save(&format!("download_{stream_id}"), &file_path);
     }
 
-    /// Path of a finished download, if the file is still on disk.
+    /// Path of a finished download, if the file is still on disk. Paths saved before the
+    /// data folder moved are looked up by file name in the current downloads folder.
     pub fn get_download_path(&self, stream_id: u32) -> Option<String> {
-        self.get::<String>(&format!("download_{stream_id}"))
-            .filter(|path| std::path::Path::new(path).exists())
+        let saved = self.get::<String>(&format!("download_{stream_id}"))?;
+        let path = std::path::Path::new(&saved);
+        if path.exists() {
+            return Some(saved);
+        }
+        let moved = crate::paths::downloads_dir().join(path.file_name()?);
+        moved.exists().then(|| moved.to_string_lossy().into_owned())
+    }
+
+    /// Finished downloads still on disk: (id, path).
+    pub fn downloads(&self) -> Vec<(u32, String)> {
+        self.db
+            .scan_prefix("download_")
+            .keys()
+            .flatten()
+            .filter_map(|key| {
+                let id = std::str::from_utf8(&key).ok()?.strip_prefix("download_")?.parse().ok()?;
+                Some((id, self.get_download_path(id)?))
+            })
+            .collect()
+    }
+
+    // Stremio addons --------------------------------------------------------------------
+
+    pub fn addons(&self) -> Vec<crate::stremio::Addon> {
+        self.get("stremio_addons").unwrap_or_default()
+    }
+
+    pub fn save_addons(&self, addons: &[crate::stremio::Addon]) {
+        self.save("stremio_addons", &addons);
     }
 
     pub fn remove_download(&self, stream_id: u32) {

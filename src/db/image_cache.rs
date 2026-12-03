@@ -7,8 +7,8 @@ pub struct ImageCache {
 }
 
 impl ImageCache {
-    pub fn new(path: &str) -> Self {
-        log::info!("[DB] Opening image cache {path}");
+    pub fn new(path: &std::path::Path) -> Self {
+        log::info!("[DB] Opening image cache {}", path.display());
         let db = sled::open(path).expect("Failed to open image cache");
         ImageCache { db }
     }

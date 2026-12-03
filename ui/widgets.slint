@@ -1,0 +1,440 @@
+import { Theme, Icons } from "theme.slint";
+import { Card, Chip } from "types.slint";
+
+export component Icon {
+    in property <string> path;
+    in property <brush> color: Theme.text;
+    in property <length> size: 20px;
+    width: size;
+    height: size;
+    Path {
+        x: 0;
+        y: 0;
+        width: 100%;
+        height: 100%;
+        commands: root.path;
+        fill: root.color;
+        viewbox-width: 24;
+        viewbox-height: 24;
+    }
+}
+
+// Round icon-only button.
+export component IconButton {
+    in property <string> icon;
+    in property <length> icon-size: 20px;
+    in property <brush> color: Theme.text;
+    in property <brush> fill: transparent;
+    in property <bool> enabled: true;
+    callback clicked();
+    width: 40px;
+    height: 40px;
+    opacity: enabled ? 1 : 0.35;
+    Rectangle {
+        border-radius: self.height / 2;
+        background: !root.enabled ? transparent : touch.pressed ? Theme.surface-3 : touch.has-hover ? Theme.surface-2 : root.fill;
+        animate background { duration: 120ms; }
+    }
+    Icon {
+        path: root.icon;
+        size: root.icon-size;
+        color: root.color;
+    }
+    touch := TouchArea {
+        enabled: root.enabled;
+        mouse-cursor: pointer;
+        clicked => {
+            root.clicked();
+        }
+    }
+}
+
+// Rounded button with an optional icon. `primary` uses the accent gradient.
+export component PillButton inherits Rectangle {
+    in property <string> text;
+    in property <string> icon;
+    in property <bool> primary;
+    in property <brush> tint: Theme.surface-2;
+    in property <bool> enabled: true;
+    in property <bool> active;
+    callback clicked();
+    height: 40px;
+    min-width: layout.preferred-width;
+    border-radius: 20px;
+    background: primary ? Theme.accent-gradient : active ? Theme.accent.with-alpha(0.25) : tint;
+    border-width: active ? 1px : 0px;
+    border-color: Theme.accent;
+    opacity: enabled ? (touch.pressed ? 0.8 : 1) : 0.4;
+    drop-shadow-blur: primary && touch.has-hover ? 18px : 0px;
+    drop-shadow-color: Theme.accent.with-alpha(0.5);
+    animate drop-shadow-blur { duration: 150ms; }
+    Rectangle {
+        border-radius: parent.border-radius;
+        background: touch.has-hover && root.enabled ? #ffffff14 : transparent;
+    }
+    layout := HorizontalLayout {
+        padding-left: 18px;
+        padding-right: 18px;
+        spacing: 8px;
+        alignment: center;
+        if root.icon != "": Icon {
+            y: (parent.height - self.height) / 2;
+            path: root.icon;
+            size: 18px;
+            color: Theme.text;
+        }
+        Text {
+            text: root.text;
+            color: Theme.text;
+            font-size: 14px;
+            font-weight: 600;
+            vertical-alignment: center;
+        }
+    }
+    touch := TouchArea {
+        enabled: root.enabled;
+        mouse-cursor: pointer;
+        clicked => {
+            root.clicked();
+        }
+    }
+}
+
+export component ChipView inherits Rectangle {
+    in property <Chip> chip;
+    height: 26px;
+    width: label.preferred-width + 20px;
+    border-radius: 13px;
+    background: chip.color.with-alpha(0.18);
+    border-width: 1px;
+    border-color: chip.color.with-alpha(0.55);
+    label := Text {
+        text: chip.text;
+        color: chip.color.brighter(0.4);
+        font-size: 12px;
+        font-weight: 600;
+    }
+}
+
+export component SectionTitle inherits HorizontalLayout {
+    in property <string> text;
+    in property <brush> accent: Theme.accent-gradient;
+    spacing: 10px;
+    height: 30px;
+    Rectangle {
+        width: 4px;
+        height: 22px;
+        y: 4px;
+        border-radius: 2px;
+        background: root.accent;
+    }
+    Text {
+        text: root.text;
+        color: Theme.text;
+        font-size: 20px;
+        font-weight: 700;
+        vertical-alignment: center;
+        overflow: elide;
+    }
+}
+
+// Poster (2:3) or channel logo (16:10) card with title, badges and hover lift.
+export component PosterCard inherits Rectangle {
+    in property <Card> card;
+    in property <bool> landscape;
+    in property <length> card-width: Theme.card-width;
+    callback clicked();
+    width: card-width;
+    height: frame.height + 46px;
+
+    frame := Rectangle {
+        y: touch.has-hover ? -4px : 0px;
+        width: parent.width;
+        height: root.landscape ? parent.width * 0.62 : parent.width * 1.5;
+        border-radius: 10px;
+        clip: true;
+        background: @linear-gradient(160deg, card.tint.with-alpha(0.85) 0%, card.tint.darker(0.6) 100%);
+        drop-shadow-blur: touch.has-hover ? 22px : 8px;
+        drop-shadow-color: touch.has-hover ? card.tint.with-alpha(0.55) : #00000080;
+        drop-shadow-offset-y: 4px;
+        animate y, drop-shadow-blur { duration: 160ms; easing: ease-out; }
+
+        // Placeholder until (or unless) artwork loads.
+        if card.poster.width == 0: Text {
+            x: 10px;
+            width: parent.width - 20px;
+            height: parent.height;
+            text: card.title;
+            color: #ffffffd0;
+            font-size: root.landscape ? 13px : 15px;
+            font-weight: 700;
+            wrap: word-wrap;
+            overflow: elide;
+            horizontal-alignment: center;
+            vertical-alignment: center;
+        }
+        Image {
+            width: parent.width - (root.landscape ? 24px : 0px);
+            height: parent.height - (root.landscape ? 20px : 0px);
+            source: card.poster;
+            image-fit: root.landscape ? contain : cover;
+        }
+        if card.badge != "": Rectangle {
+            x: 6px;
+            y: 6px;
+            height: 22px;
+            width: badge-row.preferred-width + 12px;
+            border-radius: 11px;
+            background: #000000b0;
+            badge-row := HorizontalLayout {
+                x: 6px;
+                spacing: 3px;
+                Icon {
+                    y: 5px;
+                    path: Icons.star;
+                    size: 12px;
+                    color: Theme.orange;
+                }
+                Text {
+                    text: card.badge;
+                    color: Theme.text;
+                    font-size: 11px;
+                    font-weight: 700;
+                    vertical-alignment: center;
+                }
+            }
+        }
+        if card.watched: Rectangle {
+            x: parent.width - 30px;
+            y: 6px;
+            width: 24px;
+            height: 24px;
+            border-radius: 12px;
+            background: Theme.green;
+            Icon {
+                path: Icons.check;
+                size: 16px;
+                color: white;
+            }
+        }
+        Rectangle {
+            border-radius: 10px;
+            border-width: touch.has-hover ? 2px : 0px;
+            border-color: Theme.accent;
+            background: touch.pressed ? #ffffff20 : transparent;
+        }
+    }
+    Text {
+        y: frame.height + 8px;
+        width: parent.width;
+        height: 18px;
+        text: card.title;
+        color: touch.has-hover ? Theme.text : Theme.text.with-alpha(0.9);
+        font-size: 13px;
+        font-weight: 600;
+        overflow: elide;
+        horizontal-alignment: center;
+    }
+    Text {
+        y: frame.height + 26px;
+        width: parent.width;
+        height: 16px;
+        text: card.subtitle;
+        color: Theme.text-faint;
+        font-size: 11px;
+        overflow: elide;
+        horizontal-alignment: center;
+    }
+    touch := TouchArea {
+        mouse-cursor: pointer;
+        clicked => {
+            root.clicked();
+        }
+    }
+}
+
+// Horizontal row of cards with a title and scroll arrows.
+export component ShelfView inherits VerticalLayout {
+    in property <string> title;
+    in property <[Card]> cards;
+    in property <bool> landscape;
+    in property <length> side-padding: Theme.page-padding;
+    callback open(Card);
+    spacing: 12px;
+    HorizontalLayout {
+        padding-left: root.side-padding;
+        padding-right: root.side-padding - 8px;
+        SectionTitle {
+            text: root.title;
+        }
+        IconButton {
+            icon: Icons.chevron-left;
+            width: 34px;
+            height: 34px;
+            enabled: flick.content-x < 0;
+            clicked => {
+                flick.content-x = min(0px, flick.content-x + flick.width * 0.8);
+            }
+        }
+        IconButton {
+            icon: Icons.chevron-right;
+            width: 34px;
+            height: 34px;
+            enabled: flick.content-x > flick.width - flick.content-width;
+            clicked => {
+                flick.content-x = max(flick.width - flick.content-width, flick.content-x - flick.width * 0.8);
+            }
+        }
+    }
+    flick := Flickable {
+        height: row.preferred-height + 8px;
+        content-width: row.preferred-width;
+        content-height: self.height;
+        animate content-x { duration: 300ms; easing: ease-out; }
+        row := HorizontalLayout {
+            y: 6px;
+            padding-left: root.side-padding;
+            padding-right: root.side-padding;
+            spacing: 16px;
+            for card in root.cards: PosterCard {
+                card: card;
+                landscape: root.landscape;
+                clicked => {
+                    root.open(card);
+                }
+            }
+        }
+    }
+}
+
+export component SearchField inherits Rectangle {
+    in-out property <string> text;
+    in property <string> placeholder;
+    callback edited(string);
+    callback accepted(string);
+    height: 40px;
+    border-radius: 20px;
+    background: Theme.surface-2;
+    border-width: 1px;
+    border-color: input.has-focus ? Theme.accent : Theme.border;
+    animate border-color { duration: 150ms; }
+    HorizontalLayout {
+        padding-left: 14px;
+        padding-right: 10px;
+        spacing: 10px;
+        Icon {
+            y: (parent.height - self.height) / 2;
+            path: Icons.search;
+            size: 18px;
+            color: Theme.text-faint;
+        }
+        Rectangle {
+            if root.text == "": Text {
+                width: 100%;
+                text: root.placeholder;
+                color: Theme.text-faint;
+                font-size: 14px;
+                vertical-alignment: center;
+                overflow: elide;
+            }
+            input := TextInput {
+                width: 100%;
+                text <=> root.text;
+                color: Theme.text;
+                font-size: 14px;
+                vertical-alignment: center;
+                single-line: true;
+                edited => {
+                    root.edited(self.text);
+                }
+                accepted => {
+                    root.accepted(self.text);
+                }
+            }
+        }
+        if root.text != "": IconButton {
+            y: (parent.height - self.height) / 2;
+            width: 26px;
+            height: 26px;
+            icon: Icons.close;
+            icon-size: 14px;
+            clicked => {
+                root.text = "";
+                root.edited("");
+            }
+        }
+    }
+}
+
+// Labelled text field for forms.
+export component FormField inherits VerticalLayout {
+    in property <string> label;
+    in property <string> placeholder;
+    in property <bool> password;
+    in-out property <string> text;
+    callback accepted();
+    spacing: 6px;
+    Text {
+        text: root.label;
+        color: Theme.text-dim;
+        font-size: 12px;
+        font-weight: 600;
+    }
+    Rectangle {
+        height: 44px;
+        border-radius: 10px;
+        background: Theme.surface-2;
+        border-width: 1px;
+        border-color: input.has-focus ? Theme.accent : Theme.border;
+        animate border-color { duration: 150ms; }
+        if root.text == "": Text {
+            x: 14px;
+            width: parent.width - 28px;
+            text: root.placeholder;
+            color: Theme.text-faint;
+            vertical-alignment: center;
+        }
+        input := TextInput {
+            x: 14px;
+            width: parent.width - 28px;
+            text <=> root.text;
+            color: Theme.text;
+            font-size: 14px;
+            vertical-alignment: center;
+            single-line: true;
+            input-type: root.password ? InputType.password : InputType.text;
+            accepted => {
+                root.accepted();
+            }
+        }
+    }
+}
+
+export component ProgressBar inherits Rectangle {
+    in property <float> progress;
+    in property <brush> fill: Theme.accent-gradient;
+    height: 6px;
+    border-radius: self.height / 2;
+    background: Theme.surface-3;
+    Rectangle {
+        x: 0;
+        width: parent.width * clamp(root.progress, 0, 1);
+        height: parent.height;
+        border-radius: parent.border-radius;
+        background: root.fill;
+    }
+}
+
+export component LoadingDots {
+    in property <color> color: Theme.accent;
+    width: 36px;
+    height: 8px;
+    for i in 3: Rectangle {
+        x: i * 14px;
+        width: 8px;
+        height: 8px;
+        border-radius: 4px;
+        background: root.color;
+        opacity: 0.3 + 0.7 * abs(sin((animation-tick() / 1ms / 400 + i * 0.6) * 1rad));
+    }
+}

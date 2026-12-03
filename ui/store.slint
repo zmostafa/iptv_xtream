@@ -1,0 +1,140 @@
+import { Page, Card, CardRow, Shelf, CategoryItem, Details, EpisodeRow, StreamRow, DownloadRow, AddonRow, InfoRow } from "types.slint";
+
+// Everything the Rust side reads and writes. Pages only talk to this global.
+export global Store {
+    // Navigation and status
+    in-out property <Page> page: Page.login;
+    in property <bool> can-go-back;
+    in property <string> busy-text;
+    in property <string> toast-text;
+    in property <bool> toast-error;
+    in property <int> active-downloads;
+    in property <bool> fullscreen;
+    callback navigate(Page);
+    callback back();
+
+    // Login
+    in-out property <string> login-url;
+    in-out property <string> login-user;
+    in-out property <string> login-pass;
+    in property <string> login-error;
+    in property <bool> login-busy;
+    in property <bool> has-saved-content;
+    callback login();
+    callback continue-offline();
+
+    // Cards anywhere
+    callback open-card(Card);
+
+    // Discover
+    in property <bool> has-hero;
+    in property <Card> hero;
+    in property <image> hero-backdrop;
+    in property <string> hero-plot;
+    in property <[Shelf]> discover-shelves;
+    in property <bool> discover-empty;
+
+    // Live / Movies / Series browsing
+    in property <[CategoryItem]> categories;
+    in property <int> category-index;
+    in property <string> browse-title;
+    in property <[CardRow]> grid-rows;
+    in property <int> grid-count;
+    in property <bool> grid-landscape;
+    in-out property <string> category-filter;
+    in-out property <string> grid-filter;
+    callback category-filter-edited(string);
+    callback grid-filter-edited(string);
+    callback select-category(int);
+    callback set-columns(int);
+
+    // Details
+    in property <Details> details;
+    in property <[string]> seasons;
+    in property <int> season-index;
+    in property <[EpisodeRow]> episodes;
+    callback select-season(int);
+    callback play-details();
+    callback toggle-favorite();
+    callback download-details();
+    callback cancel-download-details();
+    callback details-sources();
+    callback open-trailer();
+    callback play-episode(int);
+    callback download-episode(int);
+    callback episode-sources(int);
+
+    // Stream sources sheet (Stremio addons)
+    in property <bool> sources-visible;
+    in property <string> sources-title;
+    in property <[StreamRow]> sources;
+    in property <bool> sources-loading;
+    in property <string> sources-note;
+    callback play-source(int);
+    callback close-sources();
+
+    // Search
+    in-out property <string> search-text;
+    in property <[Shelf]> search-shelves;
+    in property <bool> search-busy;
+    in property <string> search-note;
+    callback search-edited(string);
+
+    // My list
+    in property <[Shelf]> library-shelves;
+
+    // Downloads
+    in property <[DownloadRow]> downloads;
+    callback download-action(int, string);
+    callback open-downloads-folder();
+
+    // Stremio
+    in property <[Shelf]> stremio-shelves;
+    in property <bool> stremio-loading;
+    in property <string> stremio-note;
+    in property <[AddonRow]> addons;
+    in-out property <string> addon-url;
+    in property <string> addon-error;
+    in property <bool> addon-busy;
+    callback add-addon();
+    callback remove-addon(int);
+    callback open-url(string);
+
+    // Settings
+    in property <[InfoRow]> account-rows;
+    in property <string> content-summary;
+    in property <bool> external-player;
+    in property <bool> embedded-available;
+    in property <string> data-dir;
+    callback set-external-player(bool);
+    callback refresh-content();
+    callback logout();
+    callback open-data-dir();
+
+    // Player
+    in property <image> video-frame;
+    in property <string> player-title;
+    in property <string> player-subtitle;
+    in property <bool> player-paused;
+    in property <bool> player-buffering;
+    in property <bool> player-live;
+    in property <bool> player-muted;
+    in property <bool> player-has-next;
+    in property <bool> player-has-previous;
+    in property <float> player-position;
+    in property <float> player-duration;
+    in property <float> player-volume: 100;
+    in property <string> player-position-text;
+    in property <string> player-duration-text;
+    in property <string> player-error;
+    callback player-toggle-pause();
+    callback player-seek(float);
+    callback player-seek-relative(float);
+    callback player-set-volume(float);
+    callback player-toggle-mute();
+    callback player-next();
+    callback player-previous();
+    callback player-cycle-audio();
+    callback player-cycle-subtitles();
+    callback player-toggle-fullscreen();
+}

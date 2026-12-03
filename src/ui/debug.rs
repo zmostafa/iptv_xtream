@@ -1,0 +1,103 @@
+//! Debug builds only: open a view from the environment and save a screenshot, so pages can
+//! be checked without clicking through them.
+//!
+//! - `XTREAM_OPEN`: `discover`, `live`, `movies`, `series`, `search:<query>`, `library`,
+//!   `downloads`, `stremio`, `settings`, `login`, `movie:<category>:<id>`,
+//!   `series:<category>:<id>`, `stremio:<movie|series>:<imdb id>`, `play:<url or file>`,
+//!   `login=<url> <user> <pass>` (for a local test server).
+//! - `XTREAM_SCREENSHOT=out.png` (after `XTREAM_SCREENSHOT_AFTER` seconds, default 6) saves
+//!   the window and quits.
+
+use super::app::{App, Route, Target};
+use super::{Page, Store};
+use crate::player::PlayRequest;
+use crate::stremio::MetaPreview;
+use slint::ComponentHandle;
+use std::rc::Rc;
+use std::time::Duration;
+
+pub fn start(app: &Rc<App>) {
+    if let Ok(open) = std::env::var("XTREAM_OPEN") {
+        let app = app.clone();
+        // After the initial route settles.
+        slint::Timer::single_shot(Duration::from_millis(300), move || open_view(&app, &open));
+    }
+    if let Ok(path) = std::env::var("XTREAM_SCREENSHOT") {
+        let after: f64 = std::env::var("XTREAM_SCREENSHOT_AFTER")
+            .ok()
+            .and_then(|s| s.parse().ok())
+            .unwrap_or(6.0);
+        let weak = app.ui.clone();
+        slint::Timer::single_shot(Duration::from_secs_f64(after), move || {
+            if let Some(ui) = weak.upgrade() {
+                match ui.window().take_snapshot() {
+                    Ok(buffer) => {
+                        let saved = image::RgbaImage::from_raw(buffer.width(), buffer.height(), buffer.as_bytes().to_vec())
+                            .map(|img| img.save(&path));
+                        match saved {
+                            Some(Ok(())) => log::info!("Saved screenshot to {path}"),
+                            other => log::error!("Screenshot failed: {other:?}"),
+                        }
+                    }
+                    Err(err) => log::error!("Screenshot failed: {err}"),
+                }
+            }
+            let _ = slint::quit_event_loop();
+        });
+    }
+}
+
+fn open_view(app: &Rc<App>, open: &str) {
+    if let Some(target) = open.strip_prefix("play:") {
+        let title = std::path::Path::new(target)
+            .file_name()
+            .map(|f| f.to_string_lossy().into_owned())
+            .unwrap_or_else(|| target.to_string());
+        app.play(PlayRequest::single(title, target, None, false));
+        return;
+    }
+    if let Some(form) = open.strip_prefix("login=") {
+        let mut fields = form.split_whitespace();
+        let ui = app.ui();
+        let store = ui.global::<Store>();
+        store.set_login_url(fields.next().unwrap_or_default().into());
+        store.set_login_user(fields.next().unwrap_or_default().into());
+        store.set_login_pass(fields.next().unwrap_or_default().into());
+        app.login_from_form();
+        return;
+    }
+    let parts: Vec<&str> = open.splitn(3, ':').collect();
+    match parts[..] {
+        ["discover"] => app.navigate(Page::Discover),
+        ["live"] => app.navigate(Page::Live),
+        ["movies"] => app.navigate(Page::Movies),
+        ["series"] => app.navigate(Page::Series),
+        ["library"] => app.navigate(Page::Library),
+        ["downloads"] => app.navigate(Page::Downloads),
+        ["stremio"] => app.navigate(Page::Stremio),
+        ["settings"] => app.navigate(Page::Settings),
+        ["login"] => app.navigate(Page::Login),
+        ["search", query] => {
+            app.ui().global::<Store>().set_search_text(query.into());
+            app.navigate(Page::Search);
+            app.search_edited(query);
+        }
+        ["movie", category, id] => {
+            if let Some(movie) = app.db.get_individual_movie(category, id.parse().unwrap_or(0)) {
+                app.push(Route::Details(Target::Movie(movie)));
+            }
+        }
+        ["series", category, id] => {
+            if let Some(series) = app.db.get_serie_info_for_serie(category, id.parse().unwrap_or(0)) {
+                app.push(Route::Details(Target::Series(series)));
+            }
+        }
+        ["stremio", kind, id] => app.push(Route::Details(Target::Stremio(MetaPreview {
+            id: id.into(),
+            kind: kind.into(),
+            name: id.into(),
+            ..Default::default()
+        }))),
+        _ => log::warn!("Unknown XTREAM_OPEN value {open}"),
+    }
+}

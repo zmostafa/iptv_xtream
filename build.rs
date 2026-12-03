@@ -1,6 +1,12 @@
 use std::path::Path;
 
 fn main() {
+    slint_build::compile_with_config(
+        "ui/app.slint",
+        slint_build::CompilerConfiguration::new().with_style("fluent-dark".into()),
+    )
+    .expect("Slint UI failed to compile");
+
     println!("cargo:rerun-if-env-changed=MPV_LIB_DIR");
     if std::env::var_os("CARGO_FEATURE_EMBEDDED_PLAYER").is_none() {
         return;

@@ -1,0 +1,98 @@
+export enum Page { login, discover, live, movies, series, details, search, library, downloads, stremio, settings, player }
+
+// kind: 0 live channel, 1 provider movie, 2 provider series, 3 Stremio movie, 4 Stremio series
+export struct Card {
+    kind: int,
+    key: string,
+    title: string,
+    subtitle: string,
+    badge: string,
+    poster: image,
+    tint: color,
+    watched: bool,
+}
+
+export struct CardRow {
+    cards: [Card],
+}
+
+export struct Shelf {
+    title: string,
+    landscape: bool,
+    cards: [Card],
+}
+
+export struct CategoryItem {
+    name: string,
+    count: string,
+}
+
+export struct Chip {
+    text: string,
+    color: color,
+}
+
+// download-state: 0 none, 1 queued, 2 downloading, 3 downloaded, 4 failed
+export struct Details {
+    kind: int,
+    title: string,
+    meta-line: string,
+    rating: string,
+    genres: [Chip],
+    plot: string,
+    cast: string,
+    director: string,
+    poster: image,
+    backdrop: image,
+    tint: color,
+    favorite: bool,
+    can-favorite: bool,
+    can-play: bool,
+    play-label: string,
+    can-download: bool,
+    download-state: int,
+    download-progress: float,
+    can-sources: bool,
+    trailer: string,
+    provider: string,
+    loading: bool,
+}
+
+export struct EpisodeRow {
+    number: string,
+    title: string,
+    plot: string,
+    meta: string,
+    thumb: image,
+    watched: bool,
+    available: bool,
+    download-state: int,
+    download-progress: float,
+}
+
+export struct StreamRow {
+    source: string,
+    label: string,
+    details: string,
+    playable: bool,
+}
+
+// state: 0 queued, 1 downloading, 2 done, 3 failed, 4 cancelled
+export struct DownloadRow {
+    title: string,
+    state: int,
+    progress: float,
+    status: string,
+}
+
+export struct AddonRow {
+    name: string,
+    description: string,
+    kinds: string,
+    builtin: bool,
+}
+
+export struct InfoRow {
+    label: string,
+    value: string,
+}

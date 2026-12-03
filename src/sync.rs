@@ -1,7 +1,7 @@
 use crate::api::{ApiError, Xtream};
 use crate::db::Database;
 
-#[derive(Clone, Debug, Default)]
+#[derive(Clone, Debug, Default, serde::Serialize, serde::Deserialize)]
 pub struct RefreshSummary {
     pub live: usize,
     pub movies: usize,
@@ -24,7 +24,9 @@ pub async fn refresh_content(api: &Xtream, db: &Database) -> Result<RefreshSumma
         series: series.len(),
     };
     let db = db.clone();
+    let counts = summary.clone();
     tokio::task::spawn_blocking(move || {
+        db.save("content_counts", &counts);
         db.save_live_categories(&live_categories);
         db.save_movies_categories(&vod_categories);
         db.save_series_categories(&series_categories);

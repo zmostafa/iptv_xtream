@@ -1,0 +1,236 @@
+import { Switch } from "std-widgets.slint";
+import { Theme, Icons } from "../theme.slint";
+import { Store } from "../store.slint";
+import { PillButton, IconButton, Icon, SectionTitle, SearchField, LoadingDots } from "../widgets.slint";
+import { PageHeader } from "library.slint";
+
+component Panel inherits Rectangle {
+    in property <string> title;
+    in property <brush> accent: Theme.accent-gradient;
+    border-radius: 16px;
+    background: Theme.surface;
+    border-width: 1px;
+    border-color: Theme.border;
+    height: body.preferred-height;
+    body := VerticalLayout {
+        padding: 20px;
+        spacing: 14px;
+        SectionTitle {
+            text: root.title;
+            accent: root.accent;
+        }
+        @children
+    }
+}
+
+component InfoLine inherits HorizontalLayout {
+    in property <string> label;
+    in property <string> value;
+    spacing: 12px;
+    Text {
+        text: root.label;
+        width: 150px;
+        color: Theme.text-faint;
+    }
+    Text {
+        text: root.value;
+        color: Theme.text;
+        overflow: elide;
+        horizontal-alignment: start;
+    }
+}
+
+export component SettingsPage inherits Rectangle {
+    flick := Flickable {
+        content-height: content.preferred-height;
+        content := VerticalLayout {
+            width: flick.width;
+            padding-bottom: 32px;
+            spacing: 18px;
+            PageHeader {
+                title: "Settings";
+            }
+            VerticalLayout {
+                padding-left: Theme.page-padding;
+                padding-right: Theme.page-padding;
+                spacing: 18px;
+                Panel {
+                    title: "Account";
+                    for row in Store.account-rows: InfoLine {
+                        label: row.label;
+                        value: row.value;
+                    }
+                    Text {
+                        text: Store.content-summary;
+                        color: Theme.text-dim;
+                        wrap: word-wrap;
+                    }
+                    HorizontalLayout {
+                        spacing: 10px;
+                        alignment: start;
+                        PillButton {
+                            primary: true;
+                            icon: Icons.refresh;
+                            text: "Update content";
+                            enabled: Store.busy-text == "";
+                            clicked => {
+                                Store.refresh-content();
+                            }
+                        }
+                        PillButton {
+                            icon: Icons.logout;
+                            text: "Sign out";
+                            clicked => {
+                                Store.logout();
+                            }
+                        }
+                    }
+                }
+                Panel {
+                    title: "Stremio addons";
+                    accent: Theme.warm-gradient;
+                    Text {
+                        text: "Addons add catalogs and stream sources. For debrid streaming, configure Torrentio (or another stream addon) with your Real-Debrid, AllDebrid, Premiumize or TorBox key, then paste the manifest URL it gives you here. The URL contains your key and stays on this device.";
+                        color: Theme.text-dim;
+                        wrap: word-wrap;
+                    }
+                    HorizontalLayout {
+                        spacing: 10px;
+                        alignment: start;
+                        PillButton {
+                            text: "Configure Torrentio";
+                            icon: Icons.puzzle;
+                            clicked => {
+                                Store.open-url("https://torrentio.strem.fun/configure");
+                            }
+                        }
+                        PillButton {
+                            text: "Find more addons";
+                            icon: Icons.search;
+                            clicked => {
+                                Store.open-url("https://stremio-addons.net");
+                            }
+                        }
+                    }
+                    HorizontalLayout {
+                        spacing: 10px;
+                        SearchField {
+                            placeholder: "https://…/manifest.json or stremio://…";
+                            text <=> Store.addon-url;
+                            accepted => {
+                                Store.add-addon();
+                            }
+                        }
+                        if Store.addon-busy: LoadingDots { }
+                        if !Store.addon-busy: PillButton {
+                            primary: true;
+                            icon: Icons.add;
+                            text: "Add";
+                            enabled: Store.addon-url != "";
+                            clicked => {
+                                Store.add-addon();
+                            }
+                        }
+                    }
+                    if Store.addon-error != "": Text {
+                        text: Store.addon-error;
+                        color: Theme.red.brighter(0.4);
+                        wrap: word-wrap;
+                    }
+                    for addon[i] in Store.addons: Rectangle {
+                        height: addon-row.preferred-height;
+                        border-radius: 12px;
+                        background: Theme.surface-2;
+                        addon-row := HorizontalLayout {
+                            padding: 12px;
+                            spacing: 12px;
+                            Rectangle {
+                                width: 40px;
+                                height: 40px;
+                                border-radius: 10px;
+                                background: addon.builtin ? Theme.accent-gradient : Theme.warm-gradient;
+                                Icon {
+                                    path: Icons.puzzle;
+                                    color: white;
+                                }
+                            }
+                            VerticalLayout {
+                                spacing: 2px;
+                                alignment: center;
+                                Text {
+                                    text: addon.name;
+                                    color: Theme.text;
+                                    font-weight: 700;
+                                }
+                                Text {
+                                    text: addon.kinds;
+                                    color: Theme.cyan;
+                                    font-size: 12px;
+                                }
+                                if addon.description != "": Text {
+                                    text: addon.description;
+                                    color: Theme.text-dim;
+                                    font-size: 12px;
+                                    wrap: word-wrap;
+                                    overflow: elide;
+                                    height: min(self.preferred-height, 32px);
+                                }
+                            }
+                            if !addon.builtin: IconButton {
+                                y: (parent.height - self.height) / 2;
+                                icon: Icons.delete;
+                                color: Theme.text-dim;
+                                clicked => {
+                                    Store.remove-addon(i);
+                                }
+                            }
+                        }
+                    }
+                }
+                Panel {
+                    title: "Playback";
+                    HorizontalLayout {
+                        spacing: 12px;
+                        VerticalLayout {
+                            Text {
+                                text: "Use the external mpv player";
+                                color: Theme.text;
+                                font-weight: 600;
+                            }
+                            Text {
+                                text: Store.embedded-available ? "Off: videos play inside the app." : "This build has no built-in player; videos open in mpv.";
+                                color: Theme.text-dim;
+                                font-size: 12px;
+                                wrap: word-wrap;
+                            }
+                        }
+                        Switch {
+                            checked: Store.external-player;
+                            enabled: Store.embedded-available;
+                            toggled => {
+                                Store.set-external-player(self.checked);
+                            }
+                        }
+                    }
+                }
+                Panel {
+                    title: "Storage";
+                    InfoLine {
+                        label: "Data folder";
+                        value: Store.data-dir;
+                    }
+                    HorizontalLayout {
+                        alignment: start;
+                        PillButton {
+                            icon: Icons.folder;
+                            text: "Open data folder";
+                            clicked => {
+                                Store.open-data-dir();
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+}

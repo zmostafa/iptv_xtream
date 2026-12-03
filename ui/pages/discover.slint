@@ -1,0 +1,156 @@
+import { Theme, Icons } from "../theme.slint";
+import { Store } from "../store.slint";
+import { ShelfView, PillButton, Icon } from "../widgets.slint";
+
+component Hero inherits Rectangle {
+    height: Theme.compact ? 260px : 380px;
+    clip: true;
+    background: @linear-gradient(135deg, Store.hero.tint.darker(0.3) 0%, Theme.bg 100%);
+    Image {
+        width: 100%;
+        height: 100%;
+        source: Store.hero-backdrop;
+        image-fit: cover;
+    }
+    // Fade into the page on the left and bottom so text stays readable.
+    Rectangle {
+        background: @linear-gradient(90deg, Theme.bg.with-alpha(0.95) 0%, Theme.bg.with-alpha(0.6) 45%, Theme.bg.with-alpha(0) 80%);
+    }
+    Rectangle {
+        background: @linear-gradient(0deg, Theme.bg 0%, Theme.bg.with-alpha(0) 45%);
+    }
+    VerticalLayout {
+        x: Theme.page-padding;
+        width: min(parent.width - 2 * Theme.page-padding, 620px);
+        padding-bottom: 36px;
+        spacing: 12px;
+        alignment: end;
+        HorizontalLayout {
+            alignment: start;
+            Rectangle {
+                height: 24px;
+                width: tag.preferred-width + 20px;
+                border-radius: 12px;
+                background: Theme.warm-gradient;
+                tag := Text {
+                    text: Store.hero.kind == 2 ? "SERIES SPOTLIGHT" : "SPOTLIGHT";
+                    color: white;
+                    font-size: 11px;
+                    font-weight: 800;
+                    letter-spacing: 1.2px;
+                }
+            }
+        }
+        Text {
+            text: Store.hero.title;
+            color: Theme.text;
+            font-size: Theme.compact ? 26px : 40px;
+            font-weight: 800;
+            wrap: word-wrap;
+            overflow: elide;
+            horizontal-alignment: start;
+        }
+        HorizontalLayout {
+            spacing: 14px;
+            alignment: start;
+            if Store.hero.badge != "": HorizontalLayout {
+                spacing: 4px;
+                Icon {
+                    y: 2px;
+                    path: Icons.star;
+                    size: 16px;
+                    color: Theme.orange;
+                }
+                Text {
+                    text: Store.hero.badge;
+                    color: Theme.text;
+                    font-weight: 700;
+                }
+            }
+            Text {
+                text: Store.hero.subtitle;
+                color: Theme.text-dim;
+            }
+        }
+        if !Theme.compact && Store.hero-plot != "": Text {
+            text: Store.hero-plot;
+            color: Theme.text-dim;
+            font-size: 14px;
+            wrap: word-wrap;
+            overflow: elide;
+            height: min(self.preferred-height, 60px);
+            horizontal-alignment: start;
+        }
+        HorizontalLayout {
+            spacing: 12px;
+            alignment: start;
+            PillButton {
+                primary: true;
+                icon: Icons.play;
+                text: "Watch now";
+                clicked => {
+                    Store.open-card(Store.hero);
+                }
+            }
+        }
+    }
+}
+
+export component DiscoverPage inherits Rectangle {
+    flick := Flickable {
+        content-height: content.preferred-height;
+        content := VerticalLayout {
+            width: flick.width;
+            spacing: 28px;
+            padding-bottom: 32px;
+            if Store.has-hero: Hero { }
+            if !Store.has-hero: Rectangle {
+                height: 24px;
+            }
+            if Store.discover-empty: VerticalLayout {
+                padding: 60px;
+                spacing: 16px;
+                alignment: center;
+                Icon {
+                    x: (parent.width - self.width) / 2;
+                    path: Icons.layers;
+                    size: 64px;
+                    color: Theme.accent;
+                }
+                Text {
+                    text: "Nothing here yet";
+                    color: Theme.text;
+                    font-size: 22px;
+                    font-weight: 700;
+                    horizontal-alignment: center;
+                }
+                Text {
+                    text: "Content from your provider appears here after the first update.\nYou can also browse Stremio catalogs.";
+                    color: Theme.text-dim;
+                    horizontal-alignment: center;
+                    wrap: word-wrap;
+                }
+                HorizontalLayout {
+                    alignment: center;
+                    spacing: 12px;
+                    PillButton {
+                        primary: true;
+                        icon: Icons.refresh;
+                        text: "Update content";
+                        clicked => {
+                            Store.refresh-content();
+                        }
+                    }
+                }
+            }
+            for shelf in Store.discover-shelves: ShelfView {
+                title: shelf.title;
+                cards: shelf.cards;
+                landscape: shelf.landscape;
+                open(card) => {
+                    Store.open-card(card);
+                }
+            }
+        }
+    }
+}

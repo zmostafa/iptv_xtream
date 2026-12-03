@@ -1,0 +1,133 @@
+import { ListView } from "std-widgets.slint";
+import { Theme, Icons } from "../theme.slint";
+import { Store } from "../store.slint";
+import { IconButton, PillButton, ProgressBar, Icon } from "../widgets.slint";
+import { PageHeader } from "library.slint";
+
+export component DownloadsPage inherits Rectangle {
+    VerticalLayout {
+        HorizontalLayout {
+            PageHeader {
+                title: "Downloads";
+                subtitle: "Watch offline. Downloads run one at a time so they don't use up your provider's connections.";
+            }
+            VerticalLayout {
+                padding-right: Theme.page-padding;
+                alignment: center;
+                PillButton {
+                    icon: Icons.folder;
+                    text: "Open folder";
+                    clicked => {
+                        Store.open-downloads-folder();
+                    }
+                }
+            }
+        }
+        if Store.downloads.length == 0: VerticalLayout {
+            padding: 60px;
+            spacing: 12px;
+            alignment: center;
+            Icon {
+                x: (parent.width - self.width) / 2;
+                path: Icons.download;
+                size: 56px;
+                color: Theme.accent;
+            }
+            Text {
+                text: "No downloads yet";
+                color: Theme.text;
+                font-size: 20px;
+                font-weight: 700;
+                horizontal-alignment: center;
+            }
+            Text {
+                text: "Use Download on a movie or an episode to keep it on this device.";
+                color: Theme.text-dim;
+                horizontal-alignment: center;
+            }
+        }
+        ListView {
+            for item[i] in Store.downloads: Rectangle {
+                height: 84px;
+                Rectangle {
+                    x: Theme.page-padding;
+                    y: 6px;
+                    width: parent.width - 2 * Theme.page-padding;
+                    height: parent.height - 12px;
+                    border-radius: 12px;
+                    background: Theme.surface;
+                    HorizontalLayout {
+                        padding: 12px;
+                        spacing: 14px;
+                        Rectangle {
+                            width: 48px;
+                            height: 48px;
+                            y: (parent.height - self.height) / 2;
+                            border-radius: 12px;
+                            background: item.state == 2 ? Theme.green.with-alpha(0.2) : item.state == 3 ? Theme.red.with-alpha(0.2) : Theme.accent.with-alpha(0.2);
+                            Icon {
+                                path: item.state == 2 ? Icons.check-circle : item.state == 3 ? Icons.close : Icons.download;
+                                size: 24px;
+                                color: item.state == 2 ? Theme.green : item.state == 3 ? Theme.red : Theme.accent;
+                            }
+                        }
+                        VerticalLayout {
+                            spacing: 6px;
+                            alignment: center;
+                            Text {
+                                text: item.title;
+                                color: Theme.text;
+                                font-weight: 600;
+                                overflow: elide;
+                                horizontal-alignment: start;
+                            }
+                            if item.state == 1: ProgressBar {
+                                progress: item.progress;
+                            }
+                            Text {
+                                text: item.status;
+                                color: item.state == 3 ? Theme.red.brighter(0.4) : Theme.text-faint;
+                                font-size: 12px;
+                                overflow: elide;
+                            }
+                        }
+                        HorizontalLayout {
+                            spacing: 4px;
+                            alignment: center;
+                            if item.state == 2: IconButton {
+                                y: (parent.height - self.height) / 2;
+                                icon: Icons.play;
+                                color: Theme.green;
+                                clicked => {
+                                    Store.download-action(i, "play");
+                                }
+                            }
+                            if item.state == 3: IconButton {
+                                y: (parent.height - self.height) / 2;
+                                icon: Icons.refresh;
+                                clicked => {
+                                    Store.download-action(i, "retry");
+                                }
+                            }
+                            if item.state <= 1: IconButton {
+                                y: (parent.height - self.height) / 2;
+                                icon: Icons.close;
+                                clicked => {
+                                    Store.download-action(i, "cancel");
+                                }
+                            }
+                            if item.state >= 2: IconButton {
+                                y: (parent.height - self.height) / 2;
+                                icon: Icons.delete;
+                                color: Theme.text-dim;
+                                clicked => {
+                                    Store.download-action(i, "delete");
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+}

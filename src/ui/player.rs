@@ -1,0 +1,324 @@
+//! Playback: libmpv inside the window when available, an external `mpv` process otherwise.
+//!
+//! The embedded player renders each frame into an OpenGL texture from Slint's rendering
+//! notifier (FemtoVG renderer, GL context current) and the texture is shown as an `Image`
+//! under the Slint controls.
+
+use super::AppWindow;
+use crate::db::Database;
+use crate::player::{ExternalPlayer, PlayRequest};
+use std::cell::{Cell, RefCell};
+use std::path::Path;
+use std::time::Instant;
+
+#[cfg(feature = "embedded-player")]
+use super::Store;
+#[cfg(feature = "embedded-player")]
+use crate::player::embedded::EmbeddedPlayer;
+#[cfg(feature = "embedded-player")]
+use crate::player::format_time;
+#[cfg(feature = "embedded-player")]
+use slint::ComponentHandle;
+#[cfg(feature = "embedded-player")]
+use std::rc::Rc;
+#[cfg(feature = "embedded-player")]
+use std::sync::Arc;
+#[cfg(feature = "embedded-player")]
+use std::time::Duration;
+
+/// Player controls forwarded to the embedded player; no-ops without it.
+macro_rules! controls {
+    ($($name:ident($($arg:ident: $ty:ty),*)),* $(,)?) => {
+        $(
+            pub fn $name(&self $(, $arg: $ty)*) {
+                #[cfg(feature = "embedded-player")]
+                self.with_embedded(|p| p.$name($($arg),*));
+                #[cfg(not(feature = "embedded-player"))]
+                let _ = ($($arg,)*);
+            }
+        )*
+    };
+}
+
+pub enum Started {
+    #[cfg_attr(not(feature = "embedded-player"), allow(dead_code))]
+    Embedded,
+    External,
+}
+
+/// Live streams that stop are reopened, waiting longer each time; the panel counts every
+/// attempt as a request.
+#[cfg(feature = "embedded-player")]
+const MAX_RELOADS: u32 = 4;
+
+#[cfg(feature = "embedded-player")]
+struct Embedded {
+    player: Arc<EmbeddedPlayer>,
+    pending: RefCell<Option<PlayRequest>>,
+    gl: RefCell<Option<glow::Context>>,
+    texture: Cell<Option<(u32, i32, i32)>>,
+    active: Cell<bool>,
+    error: RefCell<Option<String>>,
+}
+
+pub struct Player {
+    external: RefCell<ExternalPlayer>,
+    #[cfg(feature = "embedded-player")]
+    embedded: Option<Rc<Embedded>>,
+    request: RefCell<Option<PlayRequest>>,
+    watched_pos: Cell<i64>,
+    reloads: Cell<u32>,
+    reload_at: Cell<Option<Instant>>,
+}
+
+impl Player {
+    pub fn new(ui: &AppWindow, data_dir: &Path) -> Self {
+        let _ = (std::fs::create_dir_all(data_dir), ui);
+        Player {
+            external: RefCell::new(ExternalPlayer::new(data_dir)),
+            #[cfg(feature = "embedded-player")]
+            embedded: Self::create_embedded(ui, data_dir),
+            request: RefCell::new(None),
+            watched_pos: Cell::new(-1),
+            reloads: Cell::new(0),
+            reload_at: Cell::new(None),
+        }
+    }
+
+    #[cfg(feature = "embedded-player")]
+    fn create_embedded(ui: &AppWindow, data_dir: &Path) -> Option<Rc<Embedded>> {
+        use slint::{BorrowedOpenGLTextureBuilder, BorrowedOpenGLTextureOrigin, GraphicsAPI, RenderingState};
+        use std::sync::atomic::{AtomicBool, Ordering};
+
+        let weak = ui.as_weak();
+        let scheduled = Arc::new(AtomicBool::new(false));
+        let repaint = move || {
+            if scheduled.swap(true, Ordering::AcqRel) {
+                return;
+            }
+            let weak = weak.clone();
+            let scheduled = scheduled.clone();
+            let _ = slint::invoke_from_event_loop(move || {
+                scheduled.store(false, Ordering::Release);
+                if let Some(ui) = weak.upgrade() {
+                    ui.window().request_redraw();
+                }
+            });
+        };
+        let player = match EmbeddedPlayer::new(&data_dir.join("watch_later"), repaint) {
+            Ok(player) => Arc::new(player),
+            Err(err) => {
+                log::error!("[PLAYER] {err}");
+                return None;
+            }
+        };
+        let embedded = Rc::new(Embedded {
+            player,
+            pending: RefCell::new(None),
+            gl: RefCell::new(None),
+            texture: Cell::new(None),
+            active: Cell::new(false),
+            error: RefCell::new(None),
+        });
+
+        let state = embedded.clone();
+        let weak = ui.as_weak();
+        let result = ui.window().set_rendering_notifier(move |rendering, api| match rendering {
+            RenderingState::RenderingSetup => {
+                if let GraphicsAPI::NativeOpenGL { get_proc_address } = api {
+                    let gl = unsafe { glow::Context::from_loader_function_cstr(|name| get_proc_address(name)) };
+                    if let Err(err) = unsafe { state.player.init_gl(*get_proc_address) } {
+                        log::error!("[PLAYER] {err}");
+                        *state.error.borrow_mut() = Some(err);
+                    }
+                    *state.gl.borrow_mut() = Some(gl);
+                }
+            }
+            RenderingState::BeforeRendering => {
+                if !state.active.get() {
+                    return;
+                }
+                let Some(ui) = weak.upgrade() else {
+                    return;
+                };
+                let gl = state.gl.borrow();
+                let Some(gl) = gl.as_ref() else {
+                    return;
+                };
+                if let Some(request) = state.pending.borrow_mut().take() {
+                    state.player.play(&request);
+                }
+                let size = ui.window().size();
+                let surface = unsafe { state.player.render(gl, size.width as i32, size.height as i32) };
+                if let Some(surface) = surface {
+                    let current = (surface.texture.0.get(), surface.width, surface.height);
+                    if state.texture.get() != Some(current) {
+                        state.texture.set(Some(current));
+                        let image = unsafe {
+                            BorrowedOpenGLTextureBuilder::new_gl_2d_rgba_texture(
+                                surface.texture.0,
+                                (surface.width as u32, surface.height as u32).into(),
+                            )
+                        }
+                        .origin(BorrowedOpenGLTextureOrigin::BottomLeft)
+                        .build();
+                        ui.global::<Store>().set_video_frame(image);
+                    }
+                }
+            }
+            RenderingState::RenderingTeardown => {
+                if let Some(gl) = state.gl.borrow_mut().take() {
+                    unsafe { state.player.destroy_gl(&gl) };
+                }
+                state.texture.set(None);
+            }
+            _ => {}
+        });
+        if let Err(err) = result {
+            log::error!("[PLAYER] The renderer has no OpenGL access ({err:?}); using the external player");
+            return None;
+        }
+        Some(embedded)
+    }
+
+    pub fn has_embedded(&self) -> bool {
+        #[cfg(feature = "embedded-player")]
+        {
+            self.embedded.as_ref().is_some_and(|e| e.error.borrow().is_none())
+        }
+        #[cfg(not(feature = "embedded-player"))]
+        false
+    }
+
+    pub fn play(&self, ui: &AppWindow, request: PlayRequest, prefer_external: bool) -> Result<Started, String> {
+        self.watched_pos.set(-1);
+        self.reloads.set(0);
+        self.reload_at.set(None);
+        #[cfg(feature = "embedded-player")]
+        if !prefer_external && self.has_embedded() {
+            if let Some(embedded) = &self.embedded {
+                self.external.borrow_mut().stop();
+                embedded.active.set(true);
+                *embedded.pending.borrow_mut() = Some(request.clone());
+                *self.request.borrow_mut() = Some(request);
+                let store = ui.global::<Store>();
+                store.set_player_error("".into());
+                store.set_player_buffering(true);
+                ui.window().request_redraw();
+                return Ok(Started::Embedded);
+            }
+        }
+        let _ = (ui, prefer_external);
+        self.external.borrow_mut().play(&request)?;
+        *self.request.borrow_mut() = Some(request);
+        Ok(Started::External)
+    }
+
+    pub fn stop(&self) {
+        #[cfg(feature = "embedded-player")]
+        if let Some(embedded) = &self.embedded {
+            if embedded.active.replace(false) {
+                embedded.pending.borrow_mut().take();
+                embedded.player.stop();
+            }
+        }
+        self.reload_at.set(None);
+    }
+
+    pub fn stop_external(&self) {
+        self.external.borrow_mut().stop();
+    }
+
+    pub fn shutdown(&self) {
+        self.stop();
+        self.stop_external();
+    }
+
+    /// Refreshes the controls, marks items watched and reopens dropped live streams.
+    /// Called a few times a second while the player page is shown.
+    pub fn poll(&self, ui: &AppWindow, db: &Database) {
+        #[cfg(feature = "embedded-player")]
+        if let Some(embedded) = &self.embedded {
+            if !embedded.active.get() {
+                return;
+            }
+            let status = embedded.player.status();
+            let request = self.request.borrow();
+            let store = ui.global::<Store>();
+            store.set_player_paused(status.paused);
+            store.set_player_buffering(status.buffering || !status.has_video && !status.finished);
+            store.set_player_muted(status.muted);
+            store.set_player_volume(status.volume as f32);
+            store.set_player_position(status.position as f32);
+            store.set_player_duration(status.duration as f32);
+            store.set_player_position_text(format_time(status.position).into());
+            store.set_player_duration_text(format_time(status.duration).into());
+            store.set_player_has_next(status.playlist_pos + 1 < status.playlist_count);
+            store.set_player_has_previous(status.playlist_pos > 0);
+
+            if let Some(request) = request.as_ref() {
+                if status.playlist_pos != self.watched_pos.get() && status.playlist_pos >= 0 {
+                    self.watched_pos.set(status.playlist_pos);
+                    if let Some(item) = request.current_item(status.playlist_pos) {
+                        if let Some(id) = item.watch_id {
+                            db.save_watched(id);
+                        }
+                        let subtitle = if request.items.len() > 1 { item.title.clone() } else { String::new() };
+                        store.set_player_subtitle(subtitle.into());
+                    }
+                }
+                if request.live && status.finished {
+                    self.handle_live_drop(ui, &embedded.player);
+                } else if request.live && status.has_video {
+                    self.reloads.set(0);
+                }
+            }
+        }
+        let _ = (ui, db);
+    }
+
+    #[cfg(feature = "embedded-player")]
+    fn handle_live_drop(&self, ui: &AppWindow, player: &EmbeddedPlayer) {
+        let now = Instant::now();
+        match self.reload_at.get() {
+            None => {
+                let attempt = self.reloads.get();
+                if attempt >= MAX_RELOADS {
+                    ui.global::<Store>()
+                        .set_player_error("The channel stopped and could not be reopened. Try again later.".into());
+                    return;
+                }
+                let delay = Duration::from_secs(3 << attempt);
+                log::info!("[PLAYER] Live stream ended, reopening in {}s", delay.as_secs());
+                self.reload_at.set(Some(now + delay));
+            }
+            Some(at) if now >= at => {
+                self.reload_at.set(None);
+                self.reloads.set(self.reloads.get() + 1);
+                player.reload();
+            }
+            Some(_) => {}
+        }
+    }
+
+    controls! {
+        toggle_pause(),
+        seek_to(seconds: f64),
+        seek_relative(seconds: f64),
+        set_volume(volume: f64),
+        toggle_mute(),
+        next(),
+        previous(),
+        cycle_audio(),
+        cycle_subtitles(),
+    }
+
+    #[cfg(feature = "embedded-player")]
+    fn with_embedded(&self, f: impl FnOnce(&EmbeddedPlayer)) {
+        if let Some(embedded) = &self.embedded {
+            if embedded.active.get() {
+                f(&embedded.player);
+            }
+        }
+    }
+}

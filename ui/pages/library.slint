@@ -1,0 +1,140 @@
+import { Theme, Icons } from "../theme.slint";
+import { Store } from "../store.slint";
+import { Shelf } from "../types.slint";
+import { ShelfView, SearchField, Icon, LoadingDots } from "../widgets.slint";
+
+component Shelves inherits Rectangle {
+    in property <[Shelf]> shelves;
+    in property <string> empty-title;
+    in property <string> empty-text;
+    in property <string> empty-icon;
+    flick := Flickable {
+        content-height: content.preferred-height;
+        content := VerticalLayout {
+            width: flick.width;
+            spacing: 28px;
+            padding-top: 8px;
+            padding-bottom: 32px;
+            if root.shelves.length == 0 && root.empty-title != "": VerticalLayout {
+                padding: 60px;
+                spacing: 12px;
+                Icon {
+                    x: (parent.width - self.width) / 2;
+                    path: root.empty-icon;
+                    size: 56px;
+                    color: Theme.accent;
+                }
+                Text {
+                    text: root.empty-title;
+                    color: Theme.text;
+                    font-size: 20px;
+                    font-weight: 700;
+                    horizontal-alignment: center;
+                }
+                Text {
+                    text: root.empty-text;
+                    color: Theme.text-dim;
+                    horizontal-alignment: center;
+                    wrap: word-wrap;
+                }
+            }
+            for shelf in root.shelves: ShelfView {
+                title: shelf.title;
+                cards: shelf.cards;
+                landscape: shelf.landscape;
+                open(card) => {
+                    Store.open-card(card);
+                }
+            }
+        }
+    }
+}
+
+export component PageHeader inherits HorizontalLayout {
+    in property <string> title;
+    in property <string> subtitle;
+    padding-left: Theme.page-padding;
+    padding-right: Theme.page-padding;
+    padding-top: 22px;
+    padding-bottom: 6px;
+    VerticalLayout {
+        spacing: 2px;
+        Text {
+            text: root.title;
+            color: Theme.text;
+            font-size: 28px;
+            font-weight: 800;
+        }
+        if root.subtitle != "": Text {
+            text: root.subtitle;
+            color: Theme.text-dim;
+            wrap: word-wrap;
+        }
+    }
+}
+
+export component SearchPage inherits Rectangle {
+    VerticalLayout {
+        HorizontalLayout {
+            padding: Theme.page-padding;
+            padding-bottom: 10px;
+            spacing: 14px;
+            SearchField {
+                height: 48px;
+                placeholder: "Search movies, series and channels — Arabic or English";
+                text <=> Store.search-text;
+                edited(text) => {
+                    Store.search-edited(text);
+                }
+            }
+            if Store.search-busy: LoadingDots { }
+        }
+        if Store.search-note != "": HorizontalLayout {
+            padding-left: Theme.page-padding;
+            padding-right: Theme.page-padding;
+            Text {
+                text: Store.search-note;
+                color: Theme.text-faint;
+                font-size: 12px;
+            }
+        }
+        Shelves {
+            shelves: Store.search-shelves;
+            empty-title: Store.search-text == "" ? "Find something to watch" : "No matches";
+            empty-text: Store.search-text == "" ? "Type at least two letters. Results come from your provider and your Stremio catalogs." : "Try another spelling.";
+            empty-icon: Icons.search;
+        }
+    }
+}
+
+export component LibraryPage inherits Rectangle {
+    VerticalLayout {
+        PageHeader {
+            title: "My list";
+            subtitle: "Favorites and what you watched recently";
+        }
+        Shelves {
+            shelves: Store.library-shelves;
+            empty-title: "Your list is empty";
+            empty-text: "Tap the heart on a movie, series or channel to keep it here.";
+            empty-icon: Icons.heart;
+        }
+    }
+}
+
+export component StremioPage inherits Rectangle {
+    VerticalLayout {
+        PageHeader {
+            title: "Stremio";
+            subtitle: Store.stremio-note;
+        }
+        if Store.stremio-loading: HorizontalLayout {
+            alignment: center;
+            height: 40px;
+            LoadingDots { }
+        }
+        Shelves {
+            shelves: Store.stremio-shelves;
+        }
+    }
+}

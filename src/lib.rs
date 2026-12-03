@@ -1,0 +1,13 @@
+pub mod api;
+pub mod db;
+pub mod downloads;
+pub mod metadata;
+pub mod models;
+pub mod paths;
+pub mod player;
+pub mod search;
+pub mod stremio;
+pub mod sync;
+pub mod ui;
+
+pub use ui::run;

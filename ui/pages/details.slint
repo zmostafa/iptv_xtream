@@ -1,0 +1,545 @@
+import { ListView } from "std-widgets.slint";
+import { Theme, Icons } from "../theme.slint";
+import { Store } from "../store.slint";
+import { PillButton, IconButton, ChipView, Icon, SectionTitle, ProgressBar, LoadingDots } from "../widgets.slint";
+
+component Banner inherits Rectangle {
+    property <bool> wide: root.width > 760px;
+    height: wide ? 440px : info.preferred-height + 220px;
+    clip: true;
+    background: @linear-gradient(160deg, Store.details.tint.darker(0.2) 0%, Theme.bg 85%);
+    Image {
+        width: 100%;
+        height: 100%;
+        source: Store.details.backdrop;
+        image-fit: cover;
+        opacity: 0.85;
+    }
+    Rectangle {
+        background: @linear-gradient(90deg, Theme.bg.with-alpha(0.97) 0%, Theme.bg.with-alpha(0.75) 50%, Theme.bg.with-alpha(0.2) 100%);
+    }
+    Rectangle {
+        background: @linear-gradient(0deg, Theme.bg 0%, Theme.bg.with-alpha(0) 50%);
+    }
+    HorizontalLayout {
+        padding: Theme.page-padding;
+        padding-top: 30px;
+        spacing: 28px;
+        if wide: Rectangle {
+            width: 230px;
+            height: 345px;
+            border-radius: 14px;
+            clip: true;
+            background: @linear-gradient(160deg, Store.details.tint 0%, Store.details.tint.darker(0.6) 100%);
+            drop-shadow-blur: 30px;
+            drop-shadow-color: #000000a0;
+            Text {
+                width: parent.width - 24px;
+                text: Store.details.title;
+                color: white;
+                font-size: 18px;
+                font-weight: 700;
+                wrap: word-wrap;
+                horizontal-alignment: center;
+                visible: Store.details.poster.width == 0;
+            }
+            Image {
+                width: 100%;
+                height: 100%;
+                source: Store.details.poster;
+                image-fit: cover;
+            }
+        }
+        info := VerticalLayout {
+            spacing: 14px;
+            alignment: wide ? center : end;
+            if Store.details.provider != "": HorizontalLayout {
+                alignment: start;
+                Rectangle {
+                    height: 22px;
+                    width: provider.preferred-width + 18px;
+                    border-radius: 11px;
+                    background: Store.details.kind >= 3 ? Theme.warm-gradient : Theme.accent-gradient;
+                    provider := Text {
+                        text: Store.details.provider;
+                        color: white;
+                        font-size: 11px;
+                        font-weight: 800;
+                        letter-spacing: 1px;
+                    }
+                }
+            }
+            Text {
+                text: Store.details.title;
+                color: Theme.text;
+                font-size: wide ? 38px : 28px;
+                font-weight: 800;
+                wrap: word-wrap;
+                horizontal-alignment: start;
+            }
+            HorizontalLayout {
+                spacing: 16px;
+                alignment: start;
+                if Store.details.rating != "": HorizontalLayout {
+                    spacing: 5px;
+                    Icon {
+                        y: 1px;
+                        path: Icons.star;
+                        size: 18px;
+                        color: Theme.orange;
+                    }
+                    Text {
+                        text: Store.details.rating;
+                        color: Theme.text;
+                        font-size: 15px;
+                        font-weight: 700;
+                    }
+                }
+                Text {
+                    text: Store.details.meta-line;
+                    color: Theme.text-dim;
+                    font-size: 15px;
+                    overflow: elide;
+                }
+                if Store.details.loading: LoadingDots { }
+            }
+            if Store.details.genres.length > 0: HorizontalLayout {
+                spacing: 8px;
+                alignment: start;
+                for chip in Store.details.genres: ChipView {
+                    chip: chip;
+                }
+            }
+            if Store.details.plot != "": Text {
+                text: Store.details.plot;
+                color: Theme.text.with-alpha(0.85);
+                font-size: 14px;
+                wrap: word-wrap;
+                overflow: elide;
+                height: min(self.preferred-height, wide ? 88px : 120px);
+                horizontal-alignment: start;
+            }
+            HorizontalLayout {
+                spacing: 10px;
+                alignment: start;
+                if Store.details.can-play: PillButton {
+                    primary: true;
+                    icon: Icons.play;
+                    text: Store.details.play-label;
+                    clicked => {
+                        Store.play-details();
+                    }
+                }
+                if Store.details.can-sources: PillButton {
+                    icon: Icons.layers;
+                    text: "Sources";
+                    tint: Theme.surface-2.with-alpha(0.85);
+                    clicked => {
+                        Store.details-sources();
+                    }
+                }
+                if Store.details.can-download && Store.details.download-state == 0: PillButton {
+                    icon: Icons.download;
+                    text: "Download";
+                    tint: Theme.surface-2.with-alpha(0.85);
+                    clicked => {
+                        Store.download-details();
+                    }
+                }
+                if Store.details.download-state == 1 || Store.details.download-state == 2: PillButton {
+                    icon: Icons.close;
+                    text: Store.details.download-state == 1 ? "Queued" : "Downloading " + round(Store.details.download-progress * 100) + "%";
+                    tint: Theme.surface-2.with-alpha(0.85);
+                    clicked => {
+                        Store.cancel-download-details();
+                    }
+                }
+                if Store.details.download-state == 3: PillButton {
+                    icon: Icons.check-circle;
+                    text: "Downloaded";
+                    tint: Theme.green.with-alpha(0.3);
+                    enabled: false;
+                }
+                if Store.details.download-state == 4: PillButton {
+                    icon: Icons.refresh;
+                    text: "Retry download";
+                    tint: Theme.red.with-alpha(0.3);
+                    clicked => {
+                        Store.download-details();
+                    }
+                }
+                if Store.details.can-favorite: IconButton {
+                    icon: Store.details.favorite ? Icons.heart : Icons.heart-outline;
+                    color: Store.details.favorite ? Theme.pink : Theme.text;
+                    fill: Theme.surface-2.with-alpha(0.85);
+                    clicked => {
+                        Store.toggle-favorite();
+                    }
+                }
+                if Store.details.trailer != "": IconButton {
+                    icon: Icons.trailer;
+                    fill: Theme.surface-2.with-alpha(0.85);
+                    clicked => {
+                        Store.open-trailer();
+                    }
+                }
+            }
+        }
+    }
+}
+
+component Credits inherits VerticalLayout {
+    spacing: 10px;
+    padding-left: Theme.page-padding;
+    padding-right: Theme.page-padding;
+    if Store.details.cast != "": HorizontalLayout {
+        spacing: 12px;
+        Text {
+            text: "Cast";
+            width: 70px;
+            color: Theme.text-faint;
+            font-weight: 600;
+        }
+        Text {
+            text: Store.details.cast;
+            color: Theme.text-dim;
+            wrap: word-wrap;
+            horizontal-alignment: start;
+        }
+    }
+    if Store.details.director != "": HorizontalLayout {
+        spacing: 12px;
+        Text {
+            text: "Director";
+            width: 70px;
+            color: Theme.text-faint;
+            font-weight: 600;
+        }
+        Text {
+            text: Store.details.director;
+            color: Theme.text-dim;
+            wrap: word-wrap;
+            horizontal-alignment: start;
+        }
+    }
+}
+
+component EpisodeItem inherits Rectangle {
+    in property <int> index;
+    in property <string> number;
+    in property <string> title;
+    in property <string> plot;
+    in property <string> meta;
+    in property <image> thumb;
+    in property <bool> watched;
+    in property <bool> available;
+    in property <int> download-state;
+    in property <float> download-progress;
+    property <bool> wide: root.width > 640px;
+    height: wide ? 118px : 96px;
+    border-radius: 12px;
+    background: touch.has-hover ? Theme.surface-2 : Theme.surface;
+    animate background { duration: 120ms; }
+    touch := TouchArea {
+        mouse-cursor: pointer;
+        clicked => {
+            if (root.available) {
+                Store.play-episode(root.index);
+            } else {
+                Store.episode-sources(root.index);
+            }
+        }
+    }
+    HorizontalLayout {
+        padding: 10px;
+        spacing: 14px;
+        Rectangle {
+            width: (parent.height - 20px) * 16 / 9;
+            border-radius: 8px;
+            clip: true;
+            background: @linear-gradient(135deg, Theme.surface-3 0%, Theme.surface-2 100%);
+            Text {
+                text: root.number;
+                color: Theme.text-faint;
+                font-size: 22px;
+                font-weight: 800;
+                visible: root.thumb.width == 0;
+            }
+            Image {
+                width: 100%;
+                height: 100%;
+                source: root.thumb;
+                image-fit: cover;
+            }
+            Rectangle {
+                background: touch.has-hover ? #00000060 : transparent;
+                Icon {
+                    path: Icons.play;
+                    size: 34px;
+                    color: white;
+                    visible: touch.has-hover;
+                }
+            }
+            if root.watched: Rectangle {
+                x: 0;
+                y: parent.height - 4px;
+                height: 4px;
+                background: Theme.green;
+            }
+        }
+        VerticalLayout {
+            spacing: 4px;
+            alignment: center;
+            HorizontalLayout {
+                spacing: 8px;
+                Text {
+                    text: root.number;
+                    color: Theme.accent.brighter(0.5);
+                    font-weight: 800;
+                    horizontal-stretch: 0;
+                }
+                Text {
+                    text: root.title;
+                    color: Theme.text;
+                    font-weight: 600;
+                    overflow: elide;
+                    horizontal-alignment: start;
+                }
+                if root.watched: Icon {
+                    path: Icons.check-circle;
+                    size: 16px;
+                    color: Theme.green;
+                }
+            }
+            if root.meta != "": Text {
+                text: root.meta;
+                color: Theme.text-faint;
+                font-size: 12px;
+            }
+            if root.wide && root.plot != "": Text {
+                text: root.plot;
+                color: Theme.text-dim;
+                font-size: 12px;
+                wrap: word-wrap;
+                overflow: elide;
+                height: min(self.preferred-height, 34px);
+                horizontal-alignment: start;
+            }
+            if root.download-state == 2: ProgressBar {
+                progress: root.download-progress;
+                height: 4px;
+            }
+        }
+        HorizontalLayout {
+            spacing: 4px;
+            alignment: center;
+            IconButton {
+                y: (parent.height - self.height) / 2;
+                icon: Icons.layers;
+                icon-size: 18px;
+                color: Theme.text-dim;
+                clicked => {
+                    Store.episode-sources(root.index);
+                }
+            }
+            if root.available: IconButton {
+                y: (parent.height - self.height) / 2;
+                icon: root.download-state == 3 ? Icons.check-circle : Icons.download;
+                icon-size: 18px;
+                color: root.download-state == 3 ? Theme.green : root.download-state == 4 ? Theme.red : root.download-state > 0 ? Theme.accent : Theme.text-dim;
+                enabled: root.download-state == 0 || root.download-state == 4;
+                clicked => {
+                    Store.download-episode(root.index);
+                }
+            }
+        }
+    }
+}
+
+export component DetailsPage inherits Rectangle {
+    flick := Flickable {
+        content-height: content.preferred-height;
+        content := VerticalLayout {
+            width: flick.width;
+            spacing: 22px;
+            padding-bottom: 36px;
+            Banner { }
+            Credits { }
+            if Store.seasons.length > 0: VerticalLayout {
+                spacing: 14px;
+                HorizontalLayout {
+                    padding-left: Theme.page-padding;
+                    padding-right: Theme.page-padding;
+                    SectionTitle {
+                        text: "Episodes";
+                    }
+                }
+                Flickable {
+                    height: 42px;
+                    content-width: season-row.preferred-width;
+                    season-row := HorizontalLayout {
+                        padding-left: Theme.page-padding;
+                        padding-right: Theme.page-padding;
+                        spacing: 8px;
+                        for season[i] in Store.seasons: Rectangle {
+                            height: 36px;
+                            width: season-text.preferred-width + 28px;
+                            border-radius: 18px;
+                            background: i == Store.season-index ? Theme.accent-gradient : season-touch.has-hover ? Theme.surface-3 : Theme.surface-2;
+                            season-text := Text {
+                                text: season;
+                                color: Theme.text;
+                                font-weight: i == Store.season-index ? 700 : 500;
+                            }
+                            season-touch := TouchArea {
+                                mouse-cursor: pointer;
+                                clicked => {
+                                    Store.select-season(i);
+                                }
+                            }
+                        }
+                    }
+                }
+                VerticalLayout {
+                    padding-left: Theme.page-padding;
+                    padding-right: Theme.page-padding;
+                    spacing: 10px;
+                    for episode[i] in Store.episodes: EpisodeItem {
+                        index: i;
+                        number: episode.number;
+                        title: episode.title;
+                        plot: episode.plot;
+                        meta: episode.meta;
+                        thumb: episode.thumb;
+                        watched: episode.watched;
+                        available: episode.available;
+                        download-state: episode.download-state;
+                        download-progress: episode.download-progress;
+                    }
+                }
+            }
+        }
+    }
+}
+
+// Bottom sheet listing Stremio addon streams.
+export component SourcesSheet inherits Rectangle {
+    background: #000000a0;
+    TouchArea {
+        clicked => {
+            Store.close-sources();
+        }
+    }
+    Rectangle {
+        x: (parent.width - self.width) / 2;
+        y: parent.height - self.height;
+        width: min(parent.width, 760px);
+        height: min(parent.height * 0.8, 640px);
+        border-top-left-radius: 20px;
+        border-top-right-radius: 20px;
+        background: Theme.surface;
+        border-width: 1px;
+        border-color: Theme.border;
+        TouchArea { }
+        VerticalLayout {
+            padding: 20px;
+            spacing: 14px;
+            HorizontalLayout {
+                spacing: 10px;
+                VerticalLayout {
+                    Text {
+                        text: "Sources";
+                        color: Theme.text;
+                        font-size: 20px;
+                        font-weight: 800;
+                    }
+                    Text {
+                        text: Store.sources-title;
+                        color: Theme.text-dim;
+                        overflow: elide;
+                    }
+                }
+                IconButton {
+                    icon: Icons.close;
+                    clicked => {
+                        Store.close-sources();
+                    }
+                }
+            }
+            if Store.sources-loading: HorizontalLayout {
+                alignment: center;
+                height: 30px;
+                spacing: 10px;
+                LoadingDots { }
+                Text {
+                    text: "Asking your addons…";
+                    color: Theme.text-dim;
+                    vertical-alignment: center;
+                }
+            }
+            if Store.sources-note != "": Text {
+                text: Store.sources-note;
+                color: Theme.text-dim;
+                wrap: word-wrap;
+                font-size: 13px;
+            }
+            ListView {
+                for stream[i] in Store.sources: Rectangle {
+                    height: details-text.preferred-height + 40px;
+                    border-radius: 10px;
+                    background: stream-touch.has-hover && stream.playable ? Theme.surface-3 : Theme.surface-2;
+                    opacity: stream.playable ? 1 : 0.5;
+                    stream-touch := TouchArea {
+                        mouse-cursor: stream.playable ? pointer : default;
+                        enabled: stream.playable;
+                        clicked => {
+                            Store.play-source(i);
+                        }
+                    }
+                    HorizontalLayout {
+                        padding: 10px;
+                        spacing: 12px;
+                        Rectangle {
+                            width: 36px;
+                            height: 36px;
+                            y: (parent.height - self.height) / 2;
+                            border-radius: 18px;
+                            background: stream.playable ? Theme.accent-gradient : Theme.surface-3;
+                            Icon {
+                                path: stream.playable ? Icons.play : Icons.close;
+                                size: 18px;
+                                color: white;
+                            }
+                        }
+                        VerticalLayout {
+                            spacing: 2px;
+                            alignment: center;
+                            HorizontalLayout {
+                                spacing: 8px;
+                                Text {
+                                    text: stream.label;
+                                    color: Theme.text;
+                                    font-weight: 700;
+                                    overflow: elide;
+                                }
+                                Text {
+                                    text: stream.source;
+                                    color: Theme.cyan;
+                                    font-size: 11px;
+                                    horizontal-stretch: 0;
+                                    vertical-alignment: center;
+                                }
+                            }
+                            details-text := Text {
+                                text: stream.details;
+                                color: Theme.text-dim;
+                                font-size: 12px;
+                                wrap: word-wrap;
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+}

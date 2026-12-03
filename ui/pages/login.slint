@@ -1,0 +1,121 @@
+import { Theme, Icons } from "../theme.slint";
+import { Store } from "../store.slint";
+import { FormField, PillButton, Icon, LoadingDots } from "../widgets.slint";
+
+export component LoginPage inherits Rectangle {
+    background: @radial-gradient(circle, #2a1d5a 0%, Theme.bg 70%);
+    Image {
+        width: 100%;
+        height: 100%;
+        source: @image-url("../../assets/background.jpg");
+        image-fit: cover;
+        opacity: 0.18;
+    }
+    Rectangle {
+        width: min(parent.width - 32px, 420px);
+        height: form.preferred-height;
+        border-radius: 20px;
+        background: Theme.surface.with-alpha(0.92);
+        border-width: 1px;
+        border-color: Theme.border;
+        drop-shadow-blur: 40px;
+        drop-shadow-color: #00000090;
+        form := VerticalLayout {
+            padding: 32px;
+            spacing: 18px;
+            HorizontalLayout {
+                spacing: 14px;
+                alignment: start;
+                Rectangle {
+                    width: 52px;
+                    height: 52px;
+                    border-radius: 14px;
+                    background: Theme.accent-gradient;
+                    Icon {
+                        path: Icons.play;
+                        size: 30px;
+                        color: white;
+                    }
+                }
+                VerticalLayout {
+                    alignment: center;
+                    Text {
+                        text: "Xtream";
+                        color: Theme.text;
+                        font-size: 26px;
+                        font-weight: 800;
+                    }
+                    Text {
+                        text: "Sign in to your IPTV provider";
+                        color: Theme.text-dim;
+                        font-size: 13px;
+                    }
+                }
+            }
+            FormField {
+                label: "SERVER URL";
+                placeholder: "http://provider.example:8080";
+                text <=> Store.login-url;
+                accepted => {
+                    Store.login();
+                }
+            }
+            FormField {
+                label: "USERNAME";
+                placeholder: "Username";
+                text <=> Store.login-user;
+                accepted => {
+                    Store.login();
+                }
+            }
+            FormField {
+                label: "PASSWORD";
+                placeholder: "Password";
+                password: true;
+                text <=> Store.login-pass;
+                accepted => {
+                    Store.login();
+                }
+            }
+            if Store.login-error != "": Rectangle {
+                height: err.preferred-height + 16px;
+                border-radius: 8px;
+                background: Theme.red.with-alpha(0.15);
+                err := Text {
+                    x: 12px;
+                    width: parent.width - 24px;
+                    text: Store.login-error;
+                    color: Theme.red.brighter(0.5);
+                    wrap: word-wrap;
+                    font-size: 13px;
+                }
+            }
+            if Store.login-busy: HorizontalLayout {
+                alignment: center;
+                height: 40px;
+                LoadingDots { }
+            }
+            if !Store.login-busy: PillButton {
+                primary: true;
+                text: "Sign in";
+                enabled: Store.login-url != "" && Store.login-user != "" && Store.login-pass != "";
+                clicked => {
+                    Store.login();
+                }
+            }
+            if Store.has-saved-content: PillButton {
+                text: "Continue offline";
+                icon: Icons.cloud-off;
+                clicked => {
+                    Store.continue-offline();
+                }
+            }
+            Text {
+                text: "Your credentials stay on this device.";
+                color: Theme.text-faint;
+                font-size: 12px;
+                horizontal-alignment: center;
+            }
+        }
+    }
+}

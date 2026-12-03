@@ -1,0 +1,180 @@
+import { ListView } from "std-widgets.slint";
+import { Theme, Icons } from "../theme.slint";
+import { Store } from "../store.slint";
+import { PosterCard, SearchField, Icon } from "../widgets.slint";
+
+component CategoryList inherits Rectangle {
+    background: Theme.surface;
+    VerticalLayout {
+        padding: 14px;
+        padding-top: 18px;
+        spacing: 12px;
+        Text {
+            text: "Categories";
+            color: Theme.text-dim;
+            font-size: 12px;
+            font-weight: 700;
+            letter-spacing: 1px;
+        }
+        SearchField {
+            placeholder: "Filter";
+            text <=> Store.category-filter;
+            edited(text) => {
+                Store.category-filter-edited(text);
+            }
+        }
+        ListView {
+            for item[i] in Store.categories: Rectangle {
+                height: 38px;
+                border-radius: 8px;
+                background: i == Store.category-index ? Theme.accent.with-alpha(0.22) : touch.has-hover ? Theme.surface-2 : transparent;
+                Rectangle {
+                    x: 0;
+                    width: 3px;
+                    height: 18px;
+                    border-radius: 2px;
+                    background: i == Store.category-index ? Theme.accent : transparent;
+                }
+                HorizontalLayout {
+                    padding-left: 12px;
+                    padding-right: 10px;
+                    spacing: 8px;
+                    Text {
+                        text: item.name;
+                        color: i == Store.category-index ? Theme.text : Theme.text-dim;
+                        font-weight: i == Store.category-index ? 700 : 400;
+                        vertical-alignment: center;
+                        overflow: elide;
+                        horizontal-alignment: start;
+                    }
+                    Text {
+                        text: item.count;
+                        color: Theme.text-faint;
+                        font-size: 11px;
+                        vertical-alignment: center;
+                        horizontal-stretch: 0;
+                    }
+                }
+                touch := TouchArea {
+                    mouse-cursor: pointer;
+                    clicked => {
+                        Store.select-category(i);
+                    }
+                }
+            }
+        }
+    }
+}
+
+export component PosterGrid inherits Rectangle {
+    property <length> gap: 18px;
+    property <length> pad: Theme.compact ? 14px : 24px;
+    out property <int> columns: max(1, floor((self.width - 2 * pad + gap) / (Theme.card-width + gap)));
+    changed columns => {
+        Store.set-columns(self.columns);
+    }
+    init => {
+        Store.set-columns(self.columns);
+    }
+    ListView {
+        for row in Store.grid-rows: HorizontalLayout {
+            padding-left: root.pad;
+            padding-right: root.pad;
+            padding-top: 10px;
+            padding-bottom: 8px;
+            spacing: root.gap;
+            alignment: start;
+            for card in row.cards: PosterCard {
+                card: card;
+                landscape: Store.grid-landscape;
+                clicked => {
+                    Store.open-card(card);
+                }
+            }
+        }
+    }
+}
+
+export component BrowsePage inherits Rectangle {
+    HorizontalLayout {
+        if !Theme.compact: CategoryList {
+            width: 260px;
+        }
+        VerticalLayout {
+            HorizontalLayout {
+                padding-left: Theme.compact ? 14px : 24px;
+                padding-right: Theme.compact ? 14px : 24px;
+                padding-top: 18px;
+                padding-bottom: 8px;
+                spacing: 14px;
+                VerticalLayout {
+                    alignment: center;
+                    Text {
+                        text: Store.browse-title;
+                        color: Theme.text;
+                        font-size: 24px;
+                        font-weight: 800;
+                        overflow: elide;
+                        horizontal-alignment: start;
+                    }
+                    Text {
+                        text: Store.grid-count + " titles";
+                        color: Theme.text-faint;
+                        font-size: 12px;
+                    }
+                }
+                SearchField {
+                    max-width: 300px;
+                    min-width: 140px;
+                    placeholder: "Filter this category";
+                    text <=> Store.grid-filter;
+                    edited(text) => {
+                        Store.grid-filter-edited(text);
+                    }
+                }
+            }
+            // Compact layout: categories as a horizontal strip.
+            if Theme.compact: Flickable {
+                height: 44px;
+                content-width: chips.preferred-width;
+                chips := HorizontalLayout {
+                    padding-left: 14px;
+                    padding-right: 14px;
+                    spacing: 8px;
+                    for item[i] in Store.categories: Rectangle {
+                        height: 34px;
+                        width: chip-text.preferred-width + 24px;
+                        border-radius: 17px;
+                        background: i == Store.category-index ? Theme.accent : Theme.surface-2;
+                        chip-text := Text {
+                            text: item.name;
+                            color: Theme.text;
+                            font-size: 13px;
+                        }
+                        TouchArea {
+                            clicked => {
+                                Store.select-category(i);
+                            }
+                        }
+                    }
+                }
+            }
+            if Store.grid-count == 0: VerticalLayout {
+                alignment: center;
+                spacing: 10px;
+                Icon {
+                    x: (parent.width - self.width) / 2;
+                    path: Icons.search;
+                    size: 48px;
+                    color: Theme.text-faint;
+                }
+                Text {
+                    text: "Nothing to show here";
+                    color: Theme.text-dim;
+                    horizontal-alignment: center;
+                }
+            }
+            if Store.grid-count > 0: PosterGrid { }
+        }
+    }
+}

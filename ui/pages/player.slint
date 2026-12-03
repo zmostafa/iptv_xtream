@@ -1,0 +1,309 @@
+import { Slider } from "std-widgets.slint";
+import { Theme, Icons } from "../theme.slint";
+import { Store } from "../store.slint";
+import { IconButton, Icon, LoadingDots } from "../widgets.slint";
+
+export component PlayerPage inherits Rectangle {
+    background: black;
+    property <bool> controls-visible: true;
+    property <bool> seeking;
+
+    function poke() {
+        root.controls-visible = true;
+        hide-timer.running = false;
+        hide-timer.running = true;
+    }
+
+    hide-timer := Timer {
+        interval: 3s;
+        running: true;
+        triggered => {
+            if (!Store.player-paused && !root.seeking && !controls-touch.has-hover) {
+                root.controls-visible = false;
+            }
+            self.running = false;
+        }
+    }
+
+    Image {
+        width: 100%;
+        height: 100%;
+        source: Store.video-frame;
+        image-fit: contain;
+    }
+
+    if Store.player-buffering && Store.player-error == "": LoadingDots {
+        x: (parent.width - self.width) / 2;
+        y: (parent.height - self.height) / 2;
+        color: white;
+    }
+    if Store.player-error != "": Text {
+        x: 40px;
+        width: parent.width - 80px;
+        text: Store.player-error;
+        color: Theme.red.brighter(0.5);
+        horizontal-alignment: center;
+        vertical-alignment: center;
+        wrap: word-wrap;
+    }
+
+    focus := FocusScope {
+        init => {
+            self.focus();
+        }
+        key-pressed(event) => {
+            root.poke();
+            if (event.text == " ") {
+                Store.player-toggle-pause();
+                return accept;
+            }
+            if (event.text == Key.LeftArrow) {
+                Store.player-seek-relative(-10);
+                return accept;
+            }
+            if (event.text == Key.RightArrow) {
+                Store.player-seek-relative(30);
+                return accept;
+            }
+            if (event.text == Key.UpArrow) {
+                Store.player-set-volume(min(130, Store.player-volume + 5));
+                return accept;
+            }
+            if (event.text == Key.DownArrow) {
+                Store.player-set-volume(max(0, Store.player-volume - 5));
+                return accept;
+            }
+            if (event.text == "f" || event.text == "F") {
+                Store.player-toggle-fullscreen();
+                return accept;
+            }
+            if (event.text == "m" || event.text == "M") {
+                Store.player-toggle-mute();
+                return accept;
+            }
+            if (event.text == "n" || event.text == "N") {
+                Store.player-next();
+                return accept;
+            }
+            if (event.text == Key.Escape) {
+                if (Store.fullscreen) {
+                    Store.player-toggle-fullscreen();
+                } else {
+                    Store.back();
+                }
+                return accept;
+            }
+            reject
+        }
+        TouchArea {
+            mouse-cursor: root.controls-visible ? default : none;
+            moved => {
+                root.poke();
+            }
+            clicked => {
+                if (root.controls-visible) {
+                    Store.player-toggle-pause();
+                }
+                root.poke();
+                focus.focus();
+            }
+            double-clicked => {
+                Store.player-toggle-fullscreen();
+            }
+        }
+    }
+
+    // Top bar
+    Rectangle {
+        y: 0;
+        height: 84px;
+        opacity: root.controls-visible ? 1 : 0;
+        visible: self.opacity > 0;
+        animate opacity { duration: 220ms; }
+        background: @linear-gradient(180deg, #000000c0 0%, #00000000 100%);
+        HorizontalLayout {
+            padding: 16px;
+            spacing: 12px;
+            alignment: start;
+            IconButton {
+                icon: Icons.back;
+                fill: #00000060;
+                clicked => {
+                    Store.back();
+                }
+            }
+            VerticalLayout {
+                alignment: center;
+                Text {
+                    text: Store.player-title;
+                    color: white;
+                    font-size: 18px;
+                    font-weight: 700;
+                    overflow: elide;
+                }
+                if Store.player-subtitle != "": Text {
+                    text: Store.player-subtitle;
+                    color: #ffffffb0;
+                    font-size: 13px;
+                    overflow: elide;
+                }
+            }
+        }
+    }
+
+    // Bottom controls
+    Rectangle {
+        y: parent.height - self.height;
+        height: 128px;
+        opacity: root.controls-visible ? 1 : 0;
+        visible: self.opacity > 0;
+        animate opacity { duration: 220ms; }
+        background: @linear-gradient(0deg, #000000d0 0%, #00000000 100%);
+        controls-touch := TouchArea {
+            moved => {
+                root.poke();
+            }
+        }
+        VerticalLayout {
+            padding: 18px;
+            padding-top: 30px;
+            spacing: 6px;
+            if !Store.player-live: HorizontalLayout {
+                spacing: 12px;
+                Text {
+                    text: Store.player-position-text;
+                    color: white;
+                    font-size: 12px;
+                    vertical-alignment: center;
+                    width: 56px;
+                }
+                Slider {
+                    minimum: 0;
+                    maximum: max(1, Store.player-duration);
+                    value: Store.player-position;
+                    changed(value) => {
+                        root.seeking = true;
+                        root.poke();
+                    }
+                    released(value) => {
+                        Store.player-seek(value);
+                        root.seeking = false;
+                    }
+                }
+                Text {
+                    text: Store.player-duration-text;
+                    color: white;
+                    font-size: 12px;
+                    vertical-alignment: center;
+                    width: 56px;
+                    horizontal-alignment: right;
+                }
+            }
+            HorizontalLayout {
+                spacing: 6px;
+                if Store.player-has-previous: IconButton {
+                    icon: Icons.previous;
+                    color: white;
+                    clicked => {
+                        Store.player-previous();
+                    }
+                }
+                if !Store.player-live: IconButton {
+                    icon: Icons.replay10;
+                    color: white;
+                    clicked => {
+                        Store.player-seek-relative(-10);
+                    }
+                }
+                Rectangle {
+                    width: 52px;
+                    height: 52px;
+                    border-radius: 26px;
+                    background: Theme.accent-gradient;
+                    Icon {
+                        path: Store.player-paused ? Icons.play : Icons.pause;
+                        size: 28px;
+                        color: white;
+                    }
+                    TouchArea {
+                        mouse-cursor: pointer;
+                        clicked => {
+                            Store.player-toggle-pause();
+                            root.poke();
+                        }
+                    }
+                }
+                if !Store.player-live: IconButton {
+                    icon: Icons.forward10;
+                    color: white;
+                    clicked => {
+                        Store.player-seek-relative(30);
+                    }
+                }
+                if Store.player-has-next: IconButton {
+                    icon: Icons.next;
+                    color: white;
+                    clicked => {
+                        Store.player-next();
+                    }
+                }
+                if Store.player-live: HorizontalLayout {
+                    padding-left: 10px;
+                    spacing: 6px;
+                    Rectangle {
+                        y: (parent.height - self.height) / 2;
+                        width: 10px;
+                        height: 10px;
+                        border-radius: 5px;
+                        background: Theme.red;
+                    }
+                    Text {
+                        text: "LIVE";
+                        color: white;
+                        font-weight: 800;
+                        vertical-alignment: center;
+                    }
+                }
+                Rectangle { }
+                IconButton {
+                    icon: Icons.subtitles;
+                    color: white;
+                    clicked => {
+                        Store.player-cycle-subtitles();
+                    }
+                }
+                IconButton {
+                    icon: Icons.audio;
+                    color: white;
+                    clicked => {
+                        Store.player-cycle-audio();
+                    }
+                }
+                IconButton {
+                    icon: Store.player-muted ? Icons.mute : Icons.volume;
+                    color: white;
+                    clicked => {
+                        Store.player-toggle-mute();
+                    }
+                }
+                Slider {
+                    width: 110px;
+                    minimum: 0;
+                    maximum: 130;
+                    value: Store.player-volume;
+                    changed(value) => {
+                        Store.player-set-volume(value);
+                        root.poke();
+                    }
+                }
+                IconButton {
+                    icon: Store.fullscreen ? Icons.fullscreen-exit : Icons.fullscreen;
+                    color: white;
+                    clicked => {
+                        Store.player-toggle-fullscreen();
+                    }
+                }
+            }
+        }
+    }
+}

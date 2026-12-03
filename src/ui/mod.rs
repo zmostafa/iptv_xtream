@@ -1,0 +1,96 @@
+mod app;
+mod browse;
+mod cards;
+#[cfg(debug_assertions)]
+mod debug;
+mod details;
+mod discover;
+mod downloads_page;
+mod images;
+mod player;
+mod runtime;
+mod search;
+mod settings;
+
+slint::include_modules!();
+
+use app::{open_external, App};
+use slint::ComponentHandle;
+use std::rc::Rc;
+
+pub fn run() -> Result<(), slint::PlatformError> {
+    env_logger::Builder::from_env(env_logger::Env::default().default_filter_or("info,sled=warn,isahc=warn")).init();
+    runtime::runtime();
+
+    let ui = AppWindow::new()?;
+    let app = App::new(&ui);
+    wire(&app, &ui);
+    app.start();
+    ui.run()?;
+    app.shutdown();
+    Ok(())
+}
+
+/// Connects the UI callbacks. Each holds a weak reference so the window doesn't keep the app alive.
+fn wire(app: &Rc<App>, ui: &AppWindow) {
+    let store = ui.global::<Store>();
+    macro_rules! on {
+        ($setter:ident, |$app:ident $(, $arg:ident)*| $body:expr) => {{
+            let weak = Rc::downgrade(app);
+            store.$setter(move |$($arg),*| {
+                if let Some($app) = weak.upgrade() {
+                    $body
+                }
+            });
+        }};
+    }
+
+    on!(on_navigate, |app, page| app.navigate(page));
+    on!(on_back, |app| app.back());
+    on!(on_login, |app| app.login_from_form());
+    on!(on_continue_offline, |app| app.navigate(Page::Discover));
+    on!(on_open_card, |app, card| app.open_card(&card));
+
+    on!(on_category_filter_edited, |app, text| app.filter_categories(&text));
+    on!(on_grid_filter_edited, |app, text| app.filter_grid(&text));
+    on!(on_select_category, |app, index| app.select_category(index.max(0) as usize));
+    on!(on_set_columns, |app, columns| app.grid.set_columns(columns.max(1) as usize));
+
+    on!(on_select_season, |app, index| app.select_season(index.max(0) as usize));
+    on!(on_play_details, |app| app.play_details());
+    on!(on_toggle_favorite, |app| app.toggle_favorite());
+    on!(on_download_details, |app| app.download_details());
+    on!(on_cancel_download_details, |app| app.cancel_download_details());
+    on!(on_details_sources, |app| app.details_sources());
+    on!(on_open_trailer, |app| app.open_trailer());
+    on!(on_play_episode, |app, index| app.play_episode(index.max(0) as usize));
+    on!(on_download_episode, |app, index| app.download_episode(index.max(0) as usize));
+    on!(on_episode_sources, |app, index| app.episode_sources(index.max(0) as usize));
+    on!(on_play_source, |app, index| app.play_source(index.max(0) as usize));
+    on!(on_close_sources, |app| app.close_sources());
+
+    on!(on_search_edited, |app, text| app.search_edited(&text));
+
+    on!(on_download_action, |app, index, action| app.download_action(index.max(0) as usize, &action));
+    on!(on_open_downloads_folder, |app| app.open_downloads_folder());
+
+    on!(on_add_addon, |app| app.add_addon());
+    on!(on_remove_addon, |app, index| app.remove_addon(index.max(0) as usize));
+    store.on_open_url(|url| open_external(&url));
+
+    on!(on_set_external_player, |app, external| app.set_external_player(external));
+    on!(on_refresh_content, |app| app.refresh_content());
+    on!(on_logout, |app| app.logout());
+    store.on_open_data_dir(|| open_external(&crate::paths::data_dir().to_string_lossy()));
+
+    on!(on_player_toggle_pause, |app| app.player.toggle_pause());
+    on!(on_player_seek, |app, seconds| app.player.seek_to(seconds as f64));
+    on!(on_player_seek_relative, |app, seconds| app.player.seek_relative(seconds as f64));
+    on!(on_player_set_volume, |app, volume| app.player.set_volume(volume as f64));
+    on!(on_player_toggle_mute, |app| app.player.toggle_mute());
+    on!(on_player_next, |app| app.player.next());
+    on!(on_player_previous, |app| app.player.previous());
+    on!(on_player_cycle_audio, |app| app.player.cycle_audio());
+    on!(on_player_cycle_subtitles, |app| app.player.cycle_subtitles());
+    on!(on_player_toggle_fullscreen, |app| app.toggle_fullscreen());
+}

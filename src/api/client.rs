@@ -29,15 +29,24 @@ impl Credentials {
 }
 
 /// Minimum pause between two API calls. Panels ban clients that burst requests (seen: HTTP 469
-/// for the whole account after ~60 calls in a few seconds, lasting over ten minutes).
-const MIN_SPACING: Duration = Duration::from_millis(800);
+/// for the whole account after ~60 calls in a few seconds, lasting over half an hour).
+const MIN_SPACING: Duration = Duration::from_millis(1000);
+/// After the panel answers "too many requests", nothing is sent to it for this long: retrying
+/// while banned only extends the ban.
+const COOLDOWN: Duration = Duration::from_secs(5 * 60);
+
+#[derive(Default)]
+struct Gate {
+    last: Option<Instant>,
+    blocked_until: Option<Instant>,
+}
 
 #[derive(Clone)]
 pub struct Xtream {
     client: HttpClient,
     creds: Credentials,
-    /// Serializes API calls (one in flight at a time) and holds the time the last one ended.
-    gate: Arc<tokio::sync::Mutex<Option<Instant>>>,
+    /// Serializes requests to the panel (one in flight at a time).
+    gate: Arc<tokio::sync::Mutex<Gate>>,
 }
 
 #[derive(Deserialize)]
@@ -55,32 +64,54 @@ impl Xtream {
         }
     }
 
+    /// Fetches `url` from the panel through the request gate.
+    async fn gated_fetch(&self, url: &str) -> Result<Vec<u8>, ApiError> {
+        let mut gate = self.gate.lock().await;
+        if gate.blocked_until.is_some_and(|until| Instant::now() < until) {
+            return Err(ApiError::RateLimited);
+        }
+        if let Some(at) = gate.last {
+            tokio::time::sleep_until((at + MIN_SPACING).into()).await;
+        }
+        let result = fetch_bytes(&self.client, url).await;
+        gate.last = Some(Instant::now());
+        if matches!(result, Err(ApiError::RateLimited)) {
+            log::warn!("[API] Panel is rate limiting; pausing requests for {}s", COOLDOWN.as_secs());
+            gate.blocked_until = Some(Instant::now() + COOLDOWN);
+        }
+        result
+    }
+
+    /// Time left before requests are sent to the panel again after it rate limited us.
+    pub async fn cooldown_remaining(&self) -> Option<Duration> {
+        let gate = self.gate.lock().await;
+        gate.blocked_until
+            .and_then(|until| until.checked_duration_since(Instant::now()))
+    }
+
+    /// Images hosted on the panel itself go through the same gate as API calls.
+    pub fn is_panel_url(&self, url: &str) -> bool {
+        fn host(url: &str) -> &str {
+            let rest = url.split_once("://").map_or(url, |(_, rest)| rest);
+            rest.split(['/', '?']).next().unwrap_or_default()
+        }
+        !self.creds.url.trim().is_empty() && host(url).eq_ignore_ascii_case(host(&self.creds.base_url()))
+    }
+
+    pub async fn fetch_panel_image(&self, url: &str) -> Result<Vec<u8>, ApiError> {
+        self.gated_fetch(url).await
+    }
+
     async fn call<T: DeserializeOwned>(&self, query: &str) -> Result<T, ApiError> {
         let url = self.api_url(query);
         let mut last_error = ApiError::NetworkError("no attempt made".into());
         for attempt in 1..=MAX_ATTEMPTS {
-            let result = {
-                let mut last = self.gate.lock().await;
-                if let Some(at) = *last {
-                    tokio::time::sleep_until((at + MIN_SPACING).into()).await;
-                }
-                let result = fetch_bytes(&self.client, &url).await;
-                *last = Some(Instant::now());
-                result
-            };
-            match result {
+            match self.gated_fetch(&url).await {
                 Ok(body) => {
                     return serde_json::from_slice(&body)
                         .map_err(|e| ApiError::InvalidResponse(e.to_string()));
                 }
-                Err(ApiError::AuthenticationFailed) => return Err(ApiError::AuthenticationFailed),
-                Err(ApiError::RateLimited) => {
-                    log::warn!("[API] Rate limited ({query}), attempt {attempt}/{MAX_ATTEMPTS}");
-                    last_error = ApiError::RateLimited;
-                    if attempt < MAX_ATTEMPTS {
-                        tokio::time::sleep(Duration::from_secs(10 * attempt as u64)).await;
-                    }
-                }
+                Err(err @ (ApiError::AuthenticationFailed | ApiError::RateLimited)) => return Err(err),
                 Err(err) => {
                     log::warn!("[API] Attempt {attempt}/{MAX_ATTEMPTS} failed ({query}): {err}");
                     last_error = err;
