@@ -30,17 +30,14 @@
     <true/>
     <key>UILaunchScreen</key>
     <dict/>
-    <!-- The app UI is portrait only (NativePlayer.m pins it), but the video player may rotate to
-         landscape, so every orientation the player needs is allowed here. -->
+    <!-- Landscape only: the app is made for watching on a tablet or phone held sideways. -->
     <key>UISupportedInterfaceOrientations</key>
     <array>
-        <string>UIInterfaceOrientationPortrait</string>
         <string>UIInterfaceOrientationLandscapeLeft</string>
         <string>UIInterfaceOrientationLandscapeRight</string>
     </array>
     <key>UISupportedInterfaceOrientations~ipad</key>
     <array>
-        <string>UIInterfaceOrientationPortrait</string>
         <string>UIInterfaceOrientationLandscapeLeft</string>
         <string>UIInterfaceOrientationLandscapeRight</string>
     </array>
