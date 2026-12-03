@@ -1,0 +1,343 @@
+{
+ "seasons": [],
+ "info": {
+  "name": "044-Friends",
+  "cover": "https://m.media-amazon.com/images/M/MV5BNDVkYjU0MzctMWRmZi00NTkxLTgwZWEtOWVhYjZlYjllYmU4XkEyXkFqcGdeQXVyNTA4NzY1MzY@._V1_.jpg",
+  "plot": "مغامرات مجموعة من الأصدقاء وهم يتنقلون بين مخاطر العمل والحياة والحب في مانهاتن.",
+  "cast": "Matthew Perry, Matt LeBlanc, Courteney Cox, David Schwimmer, Jennifer Aniston",
+  "director": "",
+  "genre": "Comedy, Drama",
+  "releaseDate": "1994-09-22",
+  "last_modified": "1758889142",
+  "rating": "8",
+  "rating_5based": 4,
+  "backdrop_path": [
+   "https://image.tmdb.org/t/p/w1280/efiX8iir6GEBWCD0uCFIi5NAyYA.jpg"
+  ],
+  "youtube_trailer": "p8rU4ysw-5M",
+  "episode_run_time": "22",
+  "category_id": "518"
+ },
+ "episodes": {
+  "1": [
+   {
+    "id": "146101",
+    "episode_num": 1,
+    "title": "Friends S01E01",
+    "container_extension": "mkv",
+    "info": {
+     "duration_secs": 1308,
+     "duration": "00:21:48",
+     "bitrate": 1292
+    },
+    "custom_sid": "",
+    "added": "1613972233",
+    "season": 1,
+    "direct_source": ""
+   },
+   {
+    "id": "146102",
+    "episode_num": 2,
+    "title": "Friends S01E02",
+    "container_extension": "mkv",
+    "info": {
+     "duration_secs": 1311,
+     "duration": "00:21:51",
+     "bitrate": 1293
+    },
+    "custom_sid": "",
+    "added": "1613972233",
+    "season": 1,
+    "direct_source": ""
+   }
+  ],
+  "2": [
+   {
+    "id": "146125",
+    "episode_num": 1,
+    "title": "Friends S02E01",
+    "container_extension": "mkv",
+    "info": {
+     "duration_secs": 1276,
+     "duration": "00:21:16",
+     "bitrate": 1289
+    },
+    "custom_sid": "",
+    "added": "1613972261",
+    "season": 2,
+    "direct_source": ""
+   },
+   {
+    "id": "146126",
+    "episode_num": 2,
+    "title": "Friends S02E02",
+    "container_extension": "mkv",
+    "info": {
+     "duration_secs": 1300,
+     "duration": "00:21:40",
+     "bitrate": 1288
+    },
+    "custom_sid": "",
+    "added": "1613972261",
+    "season": 2,
+    "direct_source": ""
+   }
+  ],
+  "3": [
+   {
+    "id": "146147",
+    "episode_num": 1,
+    "title": "Friends S03E01",
+    "container_extension": "mkv",
+    "info": {
+     "duration_secs": 1303,
+     "duration": "00:21:43",
+     "bitrate": 1290
+    },
+    "custom_sid": "",
+    "added": "1613972278",
+    "season": 3,
+    "direct_source": ""
+   },
+   {
+    "id": "146148",
+    "episode_num": 2,
+    "title": "Friends S03E02",
+    "container_extension": "mkv",
+    "info": {
+     "duration_secs": 1307,
+     "duration": "00:21:47",
+     "bitrate": 1293
+    },
+    "custom_sid": "",
+    "added": "1613972278",
+    "season": 3,
+    "direct_source": ""
+   }
+  ],
+  "4": [
+   {
+    "id": "146172",
+    "episode_num": 1,
+    "title": "Friends S04E01",
+    "container_extension": "mkv",
+    "info": {
+     "duration_secs": 1303,
+     "duration": "00:21:43",
+     "bitrate": 1294
+    },
+    "custom_sid": "",
+    "added": "1613972313",
+    "season": 4,
+    "direct_source": ""
+   },
+   {
+    "id": "146173",
+    "episode_num": 2,
+    "title": "Friends S04E02",
+    "container_extension": "mkv",
+    "info": {
+     "duration_secs": 1281,
+     "duration": "00:21:21",
+     "bitrate": 1287
+    },
+    "custom_sid": "",
+    "added": "1613972313",
+    "season": 4,
+    "direct_source": ""
+   }
+  ],
+  "5": [
+   {
+    "id": "146196",
+    "episode_num": 1,
+    "title": "Friends S05E01",
+    "container_extension": "mkv",
+    "info": {
+     "duration_secs": 1273,
+     "duration": "00:21:13",
+     "bitrate": 1293
+    },
+    "custom_sid": "",
+    "added": "1613972336",
+    "season": 5,
+    "direct_source": ""
+   },
+   {
+    "id": "146197",
+    "episode_num": 2,
+    "title": "Friends S05E02",
+    "container_extension": "mkv",
+    "info": {
+     "duration_secs": 1185,
+     "duration": "00:19:45",
+     "bitrate": 1301
+    },
+    "custom_sid": "",
+    "added": "1613972336",
+    "season": 5,
+    "direct_source": ""
+   }
+  ],
+  "6": [
+   {
+    "id": "146220",
+    "episode_num": 1,
+    "title": "Friends S06E01",
+    "container_extension": "mkv",
+    "info": {
+     "duration_secs": 1271,
+     "duration": "00:21:11",
+     "bitrate": 1294
+    },
+    "custom_sid": "",
+    "added": "1613972361",
+    "season": 6,
+    "direct_source": ""
+   },
+   {
+    "id": "146221",
+    "episode_num": 2,
+    "title": "Friends S06E02",
+    "container_extension": "mkv",
+    "info": {
+     "duration_secs": 1260,
+     "duration": "00:21:00",
+     "bitrate": 1292
+    },
+    "custom_sid": "",
+    "added": "1613972361",
+    "season": 6,
+    "direct_source": ""
+   }
+  ],
+  "7": [
+   {
+    "id": "146245",
+    "episode_num": 1,
+    "title": "Friends S07E01",
+    "container_extension": "mkv",
+    "info": {
+     "duration_secs": 1259,
+     "duration": "00:20:59",
+     "bitrate": 1291
+    },
+    "custom_sid": "",
+    "added": "1613972386",
+    "season": 7,
+    "direct_source": ""
+   },
+   {
+    "id": "146246",
+    "episode_num": 2,
+    "title": "Friends S07E02",
+    "container_extension": "mkv",
+    "info": {
+     "duration_secs": 1258,
+     "duration": "00:20:58",
+     "bitrate": 1293
+    },
+    "custom_sid": "",
+    "added": "1613972386",
+    "season": 7,
+    "direct_source": ""
+   }
+  ],
+  "8": [
+   {
+    "id": "146269",
+    "episode_num": 1,
+    "title": "Friends S08E01",
+    "container_extension": "mkv",
+    "info": {
+     "duration_secs": 1288,
+     "duration": "00:21:28",
+     "bitrate": 1295
+    },
+    "custom_sid": "",
+    "added": "1613972417",
+    "season": 8,
+    "direct_source": ""
+   },
+   {
+    "id": "146270",
+    "episode_num": 2,
+    "title": "Friends S08E02",
+    "container_extension": "mkv",
+    "info": {
+     "duration_secs": 1258,
+     "duration": "00:20:58",
+     "bitrate": 1295
+    },
+    "custom_sid": "",
+    "added": "1613972417",
+    "season": 8,
+    "direct_source": ""
+   }
+  ],
+  "9": [
+   {
+    "id": "146293",
+    "episode_num": 1,
+    "title": "Friends S09E01",
+    "container_extension": "mkv",
+    "info": {
+     "duration_secs": 1332,
+     "duration": "00:22:12",
+     "bitrate": 1293
+    },
+    "custom_sid": "",
+    "added": "1613972448",
+    "season": 9,
+    "direct_source": ""
+   },
+   {
+    "id": "146294",
+    "episode_num": 2,
+    "title": "Friends S09E02",
+    "container_extension": "mkv",
+    "info": {
+     "duration_secs": 1330,
+     "duration": "00:22:10",
+     "bitrate": 1298
+    },
+    "custom_sid": "",
+    "added": "1613972448",
+    "season": 9,
+    "direct_source": ""
+   }
+  ],
+  "10": [
+   {
+    "id": "146317",
+    "episode_num": 1,
+    "title": "Friends S10E01",
+    "container_extension": "mkv",
+    "info": {
+     "duration_secs": 1673,
+     "duration": "00:27:53",
+     "bitrate": 1293
+    },
+    "custom_sid": "",
+    "added": "1613972466",
+    "season": 10,
+    "direct_source": ""
+   },
+   {
+    "id": "146318",
+    "episode_num": 2,
+    "title": "Friends S10E02",
+    "container_extension": "mkv",
+    "info": {
+     "duration_secs": 1374,
+     "duration": "00:22:54",
+     "bitrate": 1290
+    },
+    "custom_sid": "",
+    "added": "1613972466",
+    "season": 10,
+    "direct_source": ""
+   }
+  ]
+ }
+}

@@ -1,0 +1,276 @@
+{
+ "seasons": [],
+ "info": {
+  "name": "قيامة ارطغول ",
+  "cover": "https://image.tmdb.org/t/p/w600_and_h900_bestv2/rOar34cNLn2sgDH5FmAa1bvMpBv.jpg",
+  "plot": "قيامة أرطغرل ‏، هو مسلسل تاريخي تركي من كتابة وإنتاج محمد بوزداغ وإخراج متين جوناي، تقع أحداثه في القرن الثالث عشر الميلادي، ويعرض مقدمات ودوافع تأسيس الدولة العثمانية من عرض سيرة حياة الغازي أرطغرل بن سليمان شاه، قائد قبيلة قايي من أتراك الأوغوز المسلمين ووالد عثمان الأول مؤسس الدولة العثمانية.",
+  "cast": "Engin Altan Düzyatan, Nurettin Sönmez, Fahri Öztezcan, Kaan Taşaner, Hülya Darcan",
+  "director": "",
+  "genre": "Action & Adventure, Drama, War & Politics",
+  "releaseDate": "2014-12-11",
+  "last_modified": "1790685780",
+  "rating": "7",
+  "rating_5based": 3.5,
+  "backdrop_path": [
+   "https://image.tmdb.org/t/p/w1280/btwVZL9YpHZ33ndsZDHTgMFscCq.jpg"
+  ],
+  "youtube_trailer": "c6B-EG1EafM",
+  "episode_run_time": "120",
+  "category_id": "433"
+ },
+ "episodes": {
+  "1": [
+   {
+    "id": "582610",
+    "episode_num": 1,
+    "title": "Dirilis.Ertugrul.S01E01",
+    "container_extension": "mkv",
+    "info": {
+     "movie_image": "http://s2.imgltv.com/images/uHyavBWJO1hbWyjUMKL6VNdqSLY_small.jpg",
+     "plot": "Winter approaches Suleyman Shah's camp. On a hunt, Ertugrul rescues prisoners from the Crusaders. Commander Titus and Ustadi Azam build a new army.",
+     "releasedate": "2014-12-11",
+     "rating": 5.7,
+     "duration_secs": 7778,
+     "duration": "02:09:38",
+     "bitrate": 1588
+    },
+    "custom_sid": "",
+    "added": "1699535091",
+    "season": 1,
+    "direct_source": ""
+   },
+   {
+    "id": "582611",
+    "episode_num": 2,
+    "title": "Dirilis.Ertugrul.S01E02",
+    "container_extension": "mkv",
+    "info": {
+     "movie_image": "http://s2.imgltv.com/images/_small.jpg",
+     "plot": "Kara Toygar threatens the Kayi camp when Suleyman Shah refuses to turn over the prisoners. Titus learns the excruciating truth about his brother.",
+     "releasedate": "2014-12-17",
+     "rating": 8,
+     "duration_secs": 7239,
+     "duration": "02:00:39",
+     "bitrate": 1598
+    },
+    "custom_sid": "",
+    "added": "1699535093",
+    "season": 1,
+    "direct_source": ""
+   }
+  ],
+  "2": [
+   {
+    "id": "582636",
+    "episode_num": 1,
+    "title": "Dirilis.Ertugrul.S02E01",
+    "container_extension": "mkv",
+    "info": {
+     "movie_image": "http://s2.imgltv.com/images/_small.jpg",
+     "plot": "Aykiz takes matters into her own hands and pays Eftelya a visit. Ustadi Azam goes after a mole on his own turf.",
+     "releasedate": "2016-03-23",
+     "rating": 0,
+     "duration_secs": 7322,
+     "duration": "02:02:02",
+     "bitrate": 1582
+    },
+    "custom_sid": "",
+    "added": "1699535147",
+    "season": 2,
+    "direct_source": ""
+   },
+   {
+    "id": "582637",
+    "episode_num": 2,
+    "title": "Dirilis.Ertugrul.S02E02",
+    "container_extension": "mkv",
+    "info": {
+     "movie_image": "http://s2.imgltv.com/images/_small.jpg",
+     "plot": "Gundogdu and Selcan come to blows over her ambitions. Ertugrul brings pressure to bear on Eftelya, but the tribe needs her alive.",
+     "releasedate": "2015-06-17",
+     "rating": 0,
+     "duration_secs": 7461,
+     "duration": "02:04:21",
+     "bitrate": 1599
+    },
+    "custom_sid": "",
+    "added": "1699535149",
+    "season": 2,
+    "direct_source": ""
+   }
+  ],
+  "3": [
+   {
+    "id": "582671",
+    "episode_num": 1,
+    "title": "Dirilis.Ertugrul.S03E01",
+    "container_extension": "mkv",
+    "info": {
+     "movie_image": "http://s2.imgltv.com/images/_small.jpg",
+     "plot": "A few years have passed since Ertugrul and his loyalists from the clan have settled right next to the Byzantine Empire. Sultan Aladdin is making Ertugrul work on secret missions. Ertugrul visits Bazaar for a top priority quest",
+     "releasedate": "2016-10-26",
+     "rating": 8,
+     "duration_secs": 7991,
+     "duration": "02:13:11",
+     "bitrate": 1584
+    },
+    "custom_sid": "",
+    "added": "1699535245",
+    "season": 3,
+    "direct_source": ""
+   },
+   {
+    "id": "582672",
+    "episode_num": 2,
+    "title": "Dirilis.Ertugrul.S03E02",
+    "container_extension": "mkv",
+    "info": {
+     "movie_image": "http://s2.imgltv.com/images/_small.jpg",
+     "plot": "The Knights Templar's plan comes apart at the seams, and Izadora pays a price. Claudius causes a rift between Thomas and Ustadi Azam.",
+     "releasedate": "2016-10-31",
+     "rating": 0,
+     "duration_secs": 7434,
+     "duration": "02:03:54",
+     "bitrate": 1585
+    },
+    "custom_sid": "",
+    "added": "1699535247",
+    "season": 3,
+    "direct_source": ""
+   },
+   {
+    "id": "840079",
+    "episode_num": 3,
+    "title": "Dirilis.Ertugrul.S03e03",
+    "container_extension": "mkv",
+    "info": {
+     "duration_secs": 7103,
+     "duration": "01:58:23",
+     "bitrate": 1155
+    },
+    "custom_sid": "",
+    "added": "1790685780",
+    "season": 3,
+    "direct_source": ""
+   },
+   {
+    "id": "582680",
+    "episode_num": 10,
+    "title": "Dirilis.Ertugrul.S03E10",
+    "container_extension": "mkv",
+    "info": {
+     "movie_image": "http://eglionz.com:2095/images/eINoqyL1PK8ZjHzKDZbeS2dJsel_small.jpg",
+     "plot": "Turgut gets his sweet revenge. With Titus still a threat to the Kayi tribe, Ertugrul's men set out on a manhunt.",
+     "rating": "0",
+     "releasedate": "2016-12-28",
+     "duration_secs": 8664,
+     "duration": "02:24:24",
+     "bitrate": 2096
+    },
+    "custom_sid": "",
+    "added": "1699535264",
+    "season": 3,
+    "direct_source": ""
+   }
+  ],
+  "4": [
+   {
+    "id": "582701",
+    "episode_num": 1,
+    "title": "Dirilis.Ertugrul.S04E01",
+    "container_extension": "mkv",
+    "info": {
+     "movie_image": "http://s2.imgltv.com/images/_small.jpg",
+     "plot": "Tugtekin intends to flex his muscles in front of Ertugrul, and Gokce decides to play a different game.",
+     "releasedate": "2017-10-25",
+     "rating": 0,
+     "duration_secs": 7801,
+     "duration": "02:10:01",
+     "bitrate": 1578
+    },
+    "custom_sid": "",
+    "added": "1699535338",
+    "season": 4,
+    "direct_source": ""
+   },
+   {
+    "id": "582702",
+    "episode_num": 2,
+    "title": "Dirilis.Ertugrul.S04E02",
+    "container_extension": "mkv",
+    "info": {
+     "movie_image": "http://s2.imgltv.com/images/_small.jpg",
+     "plot": "Korkut Bey is haunted by his own demons in the Kayi tribe. As Ertugrul struggles to get back on his feet, mutiny lurks around the corner.",
+     "releasedate": "2017-11-01",
+     "rating": 0,
+     "duration_secs": 6960,
+     "duration": "01:56:00",
+     "bitrate": 1587
+    },
+    "custom_sid": "",
+    "added": "1699535340",
+    "season": 4,
+    "direct_source": ""
+   }
+  ],
+  "5": [
+   {
+    "id": "582731",
+    "episode_num": 1,
+    "title": "Dirilis.Ertugrul.S05E01",
+    "container_extension": "mkv",
+    "info": {
+     "movie_image": "http://s2.imgltv.com/images/AjsHulcdoBETp0lklgdfJN42Ecv_small.jpg",
+     "plot": "Gumustekin and Saadettin Kopek find a common target. Goncagul blackmails Selcan to keep her away from Gundogdu.",
+     "releasedate": "2018-11-07",
+     "rating": 9,
+     "duration_secs": 8595,
+     "duration": "02:23:15",
+     "bitrate": 1580
+    },
+    "custom_sid": "",
+    "added": "1699535431",
+    "season": 5,
+    "direct_source": ""
+   },
+   {
+    "id": "582732",
+    "episode_num": 2,
+    "title": "Dirilis.Ertugrul.S05E02",
+    "container_extension": "mkv",
+    "info": {
+     "movie_image": "http://s2.imgltv.com/images/uKfNl23GYFAzedPLrG7gllUKdxY_small.jpg",
+     "plot": "Hayme warns Gundogdu about Gumustekin's potential ambitions. Selcan reaches an impasse because of Goncagul.",
+     "releasedate": "2018-11-14",
+     "rating": 0,
+     "duration_secs": 8590,
+     "duration": "02:23:10",
+     "bitrate": 1589
+    },
+    "custom_sid": "",
+    "added": "1699535434",
+    "season": 5,
+    "direct_source": ""
+   },
+   {
+    "id": "582738",
+    "episode_num": 8,
+    "title": "Dirilis.Ertugrul.S05E08",
+    "container_extension": "mkv",
+    "info": {
+     "movie_image": null,
+     "plot": null,
+     "releasedate": null,
+     "rating": null,
+     "duration_secs": 7521,
+     "duration": "02:05:21",
+     "bitrate": 1569
+    },
+    "custom_sid": "",
+    "added": "1699535458",
+    "season": 5,
+    "direct_source": ""
+   }
+  ]
+ }
+}

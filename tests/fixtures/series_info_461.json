@@ -1,0 +1,298 @@
+{
+ "seasons": [],
+ "info": {
+  "name": "Outlander",
+  "cover": "https://s2.imgltv.com/uploads/177289331809831763.jpg",
+  "plot": "قصة كلير راندال، ممرضة قتالية متزوجة من عام 1945، تعود بالزمن إلى عام 1743 بشكل غامض، حيث يتم إلقاؤها على الفور في عالم مجهول حيث تتعرض حياتها للتهديد. عندما أُجبرت على الزواج من جيمي، المحارب الاسكتلندي الشاب الرومانسي والشهم، اشتعلت علاقة عاطفية تمزق قلب كلير بين رجلين مختلفين تمامًا في حياتين لا يمكن التوفيق بينهما.",
+  "cast": "Caitriona Balfe, Sam Heughan",
+  "director": "",
+  "genre": "Adventure, Drama, Fantasy",
+  "releaseDate": "2014-08-09",
+  "last_modified": "1793353342",
+  "rating": "7",
+  "rating_5based": 3.5,
+  "backdrop_path": [
+   "https://s2.imgltv.com/uploads/177289331809831763.jpg"
+  ],
+  "youtube_trailer": "KAS01FFj1fQ",
+  "episode_run_time": "60",
+  "category_id": "699"
+ },
+ "episodes": {
+  "1": [
+   {
+    "id": "760373",
+    "episode_num": 1,
+    "title": "Outlander.S01E01",
+    "container_extension": "mkv",
+    "info": {
+     "duration_secs": 2820,
+     "duration": "00:47:00",
+     "bitrate": 2093
+    },
+    "custom_sid": "",
+    "added": "1758539826",
+    "season": 1,
+    "direct_source": ""
+   },
+   {
+    "id": "760374",
+    "episode_num": 2,
+    "title": "Outlander.S01E02",
+    "container_extension": "mkv",
+    "info": {
+     "duration_secs": 2988,
+     "duration": "00:49:48",
+     "bitrate": 2078
+    },
+    "custom_sid": "",
+    "added": "1758539826",
+    "season": 1,
+    "direct_source": ""
+   }
+  ],
+  "2": [
+   {
+    "id": "760389",
+    "episode_num": 1,
+    "title": "Outlander.S02E01",
+    "container_extension": "mkv",
+    "info": {
+     "duration_secs": 3377,
+     "duration": "00:56:17",
+     "bitrate": 2103
+    },
+    "custom_sid": "",
+    "added": "1758539826",
+    "season": 2,
+    "direct_source": ""
+   },
+   {
+    "id": "760390",
+    "episode_num": 2,
+    "title": "Outlander.S02E02",
+    "container_extension": "mkv",
+    "info": {
+     "duration_secs": 2909,
+     "duration": "00:48:29",
+     "bitrate": 2097
+    },
+    "custom_sid": "",
+    "added": "1758539826",
+    "season": 2,
+    "direct_source": ""
+   }
+  ],
+  "3": [
+   {
+    "id": "760402",
+    "episode_num": 1,
+    "title": "Outlander.S03E01",
+    "container_extension": "mkv",
+    "info": {
+     "duration_secs": 3124,
+     "duration": "00:52:04",
+     "bitrate": 2088
+    },
+    "custom_sid": "",
+    "added": "1758539826",
+    "season": 3,
+    "direct_source": ""
+   },
+   {
+    "id": "760403",
+    "episode_num": 2,
+    "title": "Outlander.S03E02",
+    "container_extension": "mkv",
+    "info": {
+     "duration_secs": 2872,
+     "duration": "00:47:52",
+     "bitrate": 2109
+    },
+    "custom_sid": "",
+    "added": "1758539826",
+    "season": 3,
+    "direct_source": ""
+   }
+  ],
+  "4": [
+   {
+    "id": "760416",
+    "episode_num": 1,
+    "title": "Outlander.S04E01.1080p.TOD.WEB-DL",
+    "container_extension": "mkv",
+    "info": {
+     "duration_secs": 3354,
+     "duration": "00:55:54",
+     "bitrate": 2110
+    },
+    "custom_sid": "",
+    "added": "1758539826",
+    "season": 4,
+    "direct_source": ""
+   },
+   {
+    "id": "760418",
+    "episode_num": 2,
+    "title": "Outlander.S04E02.1080p.TOD.WEB-DL",
+    "container_extension": "mkv",
+    "info": {
+     "duration_secs": 3167,
+     "duration": "00:52:47",
+     "bitrate": 2098
+    },
+    "custom_sid": "",
+    "added": "1758539827",
+    "season": 4,
+    "direct_source": ""
+   },
+   {
+    "id": "760419",
+    "episode_num": 3,
+    "title": "Outlander.S04E03",
+    "container_extension": "mkv",
+    "info": {
+     "movie_image": "http://ltvsa.xyz:2095/images/5ab0ChUELLRWpWySt9zWT9cewLf_small.jpg",
+     "plot": "Jamie and Claire search for a place to call home. Meanwhile, in the 20th century, Brianna and Roger's romance heats up and then fizzles during a road trip that winds up highlighting their differences.",
+     "rating": "7.176",
+     "releasedate": "2018-11-18",
+     "duration_secs": 3579,
+     "duration": "00:59:39",
+     "bitrate": 2672
+    },
+    "custom_sid": "",
+    "added": "1758539827",
+    "season": 4,
+    "direct_source": ""
+   }
+  ],
+  "5": [
+   {
+    "id": "760441",
+    "episode_num": 1,
+    "title": "Outlander.S05E01",
+    "container_extension": "mkv",
+    "info": {
+     "duration_secs": 3429,
+     "duration": "00:57:09",
+     "bitrate": 2095
+    },
+    "custom_sid": "",
+    "added": "1758539827",
+    "season": 5,
+    "direct_source": ""
+   },
+   {
+    "id": "760442",
+    "episode_num": 2,
+    "title": "Outlander.S05E02",
+    "container_extension": "mkv",
+    "info": {
+     "duration_secs": 3017,
+     "duration": "00:50:17",
+     "bitrate": 2094
+    },
+    "custom_sid": "",
+    "added": "1758539827",
+    "season": 5,
+    "direct_source": ""
+   }
+  ],
+  "6": [
+   {
+    "id": "760453",
+    "episode_num": 1,
+    "title": "Outlander.S06E01",
+    "container_extension": "mkv",
+    "info": {
+     "duration_secs": 4445,
+     "duration": "01:14:05",
+     "bitrate": 2085
+    },
+    "custom_sid": "",
+    "added": "1758539827",
+    "season": 6,
+    "direct_source": ""
+   },
+   {
+    "id": "760454",
+    "episode_num": 2,
+    "title": "Outlander.S06E02",
+    "container_extension": "mkv",
+    "info": {
+     "duration_secs": 3850,
+     "duration": "01:04:10",
+     "bitrate": 2090
+    },
+    "custom_sid": "",
+    "added": "1758539827",
+    "season": 6,
+    "direct_source": ""
+   }
+  ],
+  "7": [
+   {
+    "id": "760461",
+    "episode_num": 1,
+    "title": "Outlander.S07E01",
+    "container_extension": "mkv",
+    "info": {
+     "duration_secs": 3391,
+     "duration": "00:56:31",
+     "bitrate": 2052
+    },
+    "custom_sid": "",
+    "added": "1758539827",
+    "season": 7,
+    "direct_source": ""
+   },
+   {
+    "id": "760462",
+    "episode_num": 2,
+    "title": "Outlander.S07E02",
+    "container_extension": "mkv",
+    "info": {
+     "duration_secs": 3389,
+     "duration": "00:56:29",
+     "bitrate": 2093
+    },
+    "custom_sid": "",
+    "added": "1758539827",
+    "season": 7,
+    "direct_source": ""
+   }
+  ],
+  "8": [
+   {
+    "id": "799576",
+    "episode_num": 1,
+    "title": "Outlander.S08E01",
+    "container_extension": "mkv",
+    "info": {
+     "duration_secs": 3774,
+     "duration": "01:02:54",
+     "bitrate": 2076
+    },
+    "custom_sid": "",
+    "added": "1772893376",
+    "season": 8,
+    "direct_source": ""
+   },
+   {
+    "id": "802341",
+    "episode_num": 2,
+    "title": "Outlander.S08E02",
+    "container_extension": "mkv",
+    "info": {
+     "duration_secs": 3409,
+     "duration": "00:56:49",
+     "bitrate": 2882
+    },
+    "custom_sid": "",
+    "added": "1774146267",
+    "season": 8,
+    "direct_source": ""
+   }
+  ]
+ }
+}

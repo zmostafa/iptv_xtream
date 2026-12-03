@@ -1,0 +1,29 @@
+{
+ "info": {
+  "movie_image": "https://s2.imgltv.com/uploads/174955790188761.jpg",
+  "tmdb_id": "1297454",
+  "backdrop": "https://s2.imgltv.com/uploads/174955790188761.jpg",
+  "youtube_trailer": "Mbk5BZmwzUQ",
+  "genre": "Horror / Thriller",
+  "plot": "متشردة تبحث عن إجابات للغز من ماضيها تتولى مهمة رعاية مراهقة مريضة تخضع لتحول غامض ستفعل عائلتها أي شيء لإيقافه.",
+  "cast": "Katya Martín, Megan Lawless, Allison Paige, Tim Gabriel, Sharon Gardner, Cooper Devaney, Ron Yuan, Paul Johansson",
+  "rating": "5",
+  "director": "Richard J. Lee",
+  "releasedate": "2025-02-06",
+  "backdrop_path": [
+   "https://s2.imgltv.com/uploads/174955790188761.jpg"
+  ],
+  "duration_secs": 5837,
+  "duration": "01:37:17",
+  "bitrate": 2124
+ },
+ "movie_data": {
+  "stream_id": 725448,
+  "name": "The Death That Awaits ( 2025 )",
+  "added": "1749557967",
+  "category_id": "980",
+  "container_extension": "mkv",
+  "custom_sid": "",
+  "direct_source": ""
+ }
+}

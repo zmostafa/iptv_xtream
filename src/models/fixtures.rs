@@ -123,6 +123,7 @@ fn movie_details() {
         fixture!("vod_info_597933.json"),
         fixture!("vod_info_665349.json"),
         fixture!("vod_info_831113.json"),
+        fixture!("vod_info_725448.json"),
     ];
     for raw in fixtures {
         let details: MovieDetails = serde_json::from_value(raw.clone()).expect("vod_info parses");
@@ -143,6 +144,48 @@ fn movie_details() {
         let json = serde_json::to_string(&details).unwrap();
         let back: MovieDetails = serde_json::from_str(&json).unwrap();
         assert_eq!(back.info.plot(), info.plot());
+    }
+}
+
+#[test]
+fn series_details() {
+    // 248: episode info with nulls and numeric ratings; 461: thumbnails and plots;
+    // 196: ten seasons.
+    let fixtures = [
+        fixture!("series_info_248.json"),
+        fixture!("series_info_461.json"),
+        fixture!("series_info_196.json"),
+    ];
+    for raw in fixtures {
+        let series: Series = serde_json::from_value(raw.clone()).expect("series_info parses");
+        let raw_episodes = raw["episodes"].as_object().expect("episodes by season");
+        assert_eq!(series.episodes.len(), raw_episodes.len(), "season lost");
+        let seasons = series.sorted_seasons();
+        let numbers: Vec<u32> = seasons.iter().map(|s| s.parse().unwrap()).collect();
+        assert!(numbers.windows(2).all(|w| w[0] < w[1]), "seasons out of order: {seasons:?}");
+        for (season, episodes) in &series.episodes {
+            assert_eq!(episodes.len(), raw_episodes[season].as_array().unwrap().len(), "episode lost");
+            for e in episodes {
+                assert!(e.numeric_id() > 0, "{e:?}");
+                assert!(!e.title.trim().is_empty());
+                assert!(!e.container_extension.is_empty());
+                assert_eq!(e.season.to_string(), *season);
+                assert_image(e.info.thumbnail());
+                assert_display_safe(e.info.plot());
+                assert!(e.info.duration().is_some(), "duration lost: {e:?}");
+            }
+        }
+        let info = &series.info;
+        assert!(!info.name.trim().is_empty());
+        assert_image(info.poster());
+        assert_image(info.backdrop());
+        assert_rating(info.rating());
+        for text in [info.plot(), info.cast(), info.director(), info.genre(), info.release_date()] {
+            assert_display_safe(text);
+        }
+        let bytes = bincode::serialize(&series).unwrap();
+        let back: Series = bincode::deserialize(&bytes).unwrap();
+        assert_eq!(back.episodes.len(), series.episodes.len());
     }
 }
 
