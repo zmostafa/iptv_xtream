@@ -212,49 +212,58 @@ export component AppWindow inherits Window {
         Theme.compact = self.width < 820px;
     }
 
-    if Store.page == Page.login: LoginPage { }
+    // Everything sits inside the safe area: clear of the status bar, the notch and the home
+    // indicator. On desktop the insets are zero, so nothing moves there.
+    Rectangle {
+        x: root.safe-area-insets.left;
+        y: root.safe-area-insets.top;
+        width: root.width - root.safe-area-insets.left - root.safe-area-insets.right;
+        height: root.height - root.safe-area-insets.top - root.safe-area-insets.bottom;
 
-    if Store.page == Page.player: PlayerPage { }
+        if Store.page == Page.login: LoginPage { }
 
-    if Store.page != Page.login && Store.page != Page.player: HorizontalLayout {
-        Sidebar {
-            width: Theme.compact ? 64px : 230px;
-        }
-        VerticalLayout {
-            TopBar { }
-            Rectangle {
-                if Store.page == Page.discover: DiscoverPage { }
-                if Store.page == Page.live || Store.page == Page.movies || Store.page == Page.series: BrowsePage { }
-                if Store.page == Page.details: DetailsPage { }
-                if Store.page == Page.search: SearchPage { }
-                if Store.page == Page.library: LibraryPage { }
-                if Store.page == Page.downloads: DownloadsPage { }
-                if Store.page == Page.stremio: StremioPage { }
-                if Store.page == Page.settings: SettingsPage { }
+        if Store.page == Page.player: PlayerPage { }
+
+        if Store.page != Page.login && Store.page != Page.player: HorizontalLayout {
+            Sidebar {
+                width: Theme.compact ? 64px : 230px;
+            }
+            VerticalLayout {
+                TopBar { }
+                Rectangle {
+                    if Store.page == Page.discover: DiscoverPage { }
+                    if Store.page == Page.live || Store.page == Page.movies || Store.page == Page.series: BrowsePage { }
+                    if Store.page == Page.details: DetailsPage { }
+                    if Store.page == Page.search: SearchPage { }
+                    if Store.page == Page.library: LibraryPage { }
+                    if Store.page == Page.downloads: DownloadsPage { }
+                    if Store.page == Page.stremio: StremioPage { }
+                    if Store.page == Page.settings: SettingsPage { }
+                }
             }
         }
-    }
 
-    if Store.sources-visible: SourcesSheet { }
+        if Store.sources-visible: SourcesSheet { }
 
-    if Store.toast-text != "": Rectangle {
-        x: (parent.width - self.width) / 2;
-        y: parent.height - self.height - 28px;
-        width: min(parent.width - 40px, toast-text.preferred-width + 48px);
-        height: toast-text.preferred-height + 24px;
-        border-radius: 14px;
-        background: Store.toast-error ? #4a1620f0 : #1e2333f0;
-        border-width: 1px;
-        border-color: Store.toast-error ? Theme.red : Theme.accent;
-        drop-shadow-blur: 24px;
-        drop-shadow-color: #00000090;
-        toast-text := Text {
-            x: 24px;
-            width: parent.width - 48px;
-            text: Store.toast-text;
-            color: Theme.text;
-            wrap: word-wrap;
-            horizontal-alignment: center;
+        if Store.toast-text != "": Rectangle {
+            x: (parent.width - self.width) / 2;
+            y: parent.height - self.height - 28px;
+            width: min(parent.width - 40px, toast-text.preferred-width + 48px);
+            height: toast-text.preferred-height + 24px;
+            border-radius: 14px;
+            background: Store.toast-error ? #4a1620f0 : #1e2333f0;
+            border-width: 1px;
+            border-color: Store.toast-error ? Theme.red : Theme.accent;
+            drop-shadow-blur: 24px;
+            drop-shadow-color: #00000090;
+            toast-text := Text {
+                x: 24px;
+                width: parent.width - 48px;
+                text: Store.toast-text;
+                color: Theme.text;
+                wrap: word-wrap;
+                horizontal-alignment: center;
+            }
         }
     }
 }
