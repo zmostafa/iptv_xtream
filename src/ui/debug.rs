@@ -8,6 +8,9 @@
 //! - `XTREAM_SCREENSHOT=out.png` (after `XTREAM_SCREENSHOT_AFTER` seconds, default 6) saves
 //!   the window and quits.
 //! - `XTREAM_WINDOW_SIZE=390x844` resizes the window (logical pixels).
+//! - `XTREAM_ACTIONS=download,open:downloads` runs actions 2.5 s apart: `download`, `sources`,
+//!   `play`, `episode-sources:<i>`, `download-episode:<i>`, `season:<i>`, `play-source:<i>`,
+//!   `open:<view>`, `addon:<manifest url>`.
 
 use super::app::{App, Route, Target};
 use super::{Page, Store};
@@ -37,6 +40,12 @@ pub fn start(app: &Rc<App>) {
         // After the initial route settles.
         slint::Timer::single_shot(Duration::from_millis(300), move || open_view(&app, &open));
     }
+    if let Ok(actions) = std::env::var("XTREAM_ACTIONS") {
+        for (i, action) in actions.split(',').map(str::to_owned).enumerate() {
+            let app = app.clone();
+            slint::Timer::single_shot(Duration::from_millis(2500 * (i as u64 + 1)), move || run_action(&app, &action));
+        }
+    }
     if let Ok(path) = std::env::var("XTREAM_SCREENSHOT") {
         let after: f64 = std::env::var("XTREAM_SCREENSHOT_AFTER")
             .ok()
@@ -59,6 +68,26 @@ pub fn start(app: &Rc<App>) {
             }
             let _ = slint::quit_event_loop();
         });
+    }
+}
+
+fn run_action(app: &Rc<App>, action: &str) {
+    let (name, arg) = action.split_once(':').unwrap_or((action, ""));
+    let index = arg.parse().unwrap_or(0);
+    match name {
+        "download" => app.download_details(),
+        "sources" => app.details_sources(),
+        "play" => app.play_details(),
+        "episode-sources" => app.episode_sources(index),
+        "download-episode" => app.download_episode(index),
+        "season" => app.select_season(index),
+        "play-source" => app.play_source(index),
+        "open" => open_view(app, arg),
+        "addon" => {
+            app.ui().global::<Store>().set_addon_url(arg.into());
+            app.add_addon();
+        }
+        _ => log::warn!("Unknown XTREAM_ACTIONS entry {action}"),
     }
 }
 

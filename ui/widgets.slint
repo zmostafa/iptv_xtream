@@ -60,6 +60,8 @@ export component PillButton inherits Rectangle {
     callback clicked();
     height: 40px;
     min-width: layout.preferred-width;
+    preferred-width: layout.preferred-width;
+    horizontal-stretch: 0;
     border-radius: 20px;
     background: primary ? Theme.accent-gradient : active ? Theme.accent.with-alpha(0.25) : tint;
     border-width: active ? 1px : 0px;

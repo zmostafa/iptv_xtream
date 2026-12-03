@@ -45,6 +45,7 @@ export component SettingsPage inherits Rectangle {
         content-height: content.preferred-height;
         content := VerticalLayout {
             width: flick.width;
+            alignment: start;
             padding-bottom: 32px;
             spacing: 18px;
             PageHeader {
@@ -116,6 +117,7 @@ export component SettingsPage inherits Rectangle {
                         spacing: 10px;
                         SearchField {
                             placeholder: "https://…/manifest.json or stremio://…";
+                            horizontal-stretch: 1;
                             text <=> Store.addon-url;
                             accepted => {
                                 Store.add-addon();

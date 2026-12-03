@@ -101,6 +101,7 @@ export component DiscoverPage inherits Rectangle {
         content-height: content.preferred-height;
         content := VerticalLayout {
             width: flick.width;
+            alignment: start;
             spacing: 28px;
             padding-bottom: 32px;
             if Store.has-hero: Hero { }

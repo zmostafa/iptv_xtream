@@ -10,10 +10,12 @@ export component DownloadsPage inherits Rectangle {
             PageHeader {
                 title: "Downloads";
                 subtitle: "Watch offline. Downloads run one at a time so they don't use up your provider's connections.";
+                horizontal-stretch: 1;
             }
             VerticalLayout {
                 padding-right: Theme.page-padding;
                 alignment: center;
+                horizontal-stretch: 0;
                 PillButton {
                     icon: Icons.folder;
                     text: "Open folder";
@@ -74,6 +76,7 @@ export component DownloadsPage inherits Rectangle {
                         VerticalLayout {
                             spacing: 6px;
                             alignment: center;
+                            horizontal-stretch: 1;
                             Text {
                                 text: item.title;
                                 color: Theme.text;
@@ -93,7 +96,7 @@ export component DownloadsPage inherits Rectangle {
                         }
                         HorizontalLayout {
                             spacing: 4px;
-                            alignment: center;
+                            horizontal-stretch: 0;
                             if item.state == 2: IconButton {
                                 y: (parent.height - self.height) / 2;
                                 icon: Icons.play;
