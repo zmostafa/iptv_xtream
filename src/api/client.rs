@@ -291,7 +291,7 @@ async fn fetch_bytes(client: &reqwest::Client, url: &str) -> Result<Vec<u8>, Api
         .get(url)
         .send()
         .await
-        .map_err(|e| ApiError::NetworkError(error_chain(&e)))?;
+        .map_err(|e| ApiError::NetworkError(error_chain(&e.without_url())))?;
     let status = response.status().as_u16();
     if status == 401 || status == 403 {
         return Err(ApiError::AuthenticationFailed);
@@ -306,9 +306,22 @@ async fn fetch_bytes(client: &reqwest::Client, url: &str) -> Result<Vec<u8>, Api
         .bytes()
         .await
         .map(|b| b.to_vec())
-        .map_err(|e| ApiError::NetworkError(e.to_string()))
+        .map_err(|e| ApiError::NetworkError(error_chain(&e.without_url())))
 }
 
 pub async fn fetch_image(client: &reqwest::Client, url: &str) -> Result<Vec<u8>, ApiError> {
     fetch_bytes(client, url).await
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[tokio::test]
+    async fn errors_never_contain_credentials() {
+        let client = reqwest::Client::new();
+        let url = "http://127.0.0.1:9/player_api.php?username=demo&password=hunter2";
+        let err = fetch_bytes(&client, url).await.unwrap_err().to_string();
+        assert!(!err.contains("hunter2") && !err.contains("username"), "{err}");
+    }
 }

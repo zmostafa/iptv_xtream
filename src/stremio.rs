@@ -366,7 +366,7 @@ impl Stremio {
             .get(url)
             .send()
             .await
-            .map_err(|e| StremioError(format!("Network error: {e}")))?;
+            .map_err(|e| StremioError(format!("Network error: {}", e.without_url())))?;
         let status = response.status();
         if !status.is_success() {
             return Err(StremioError(format!("HTTP {status}")));
@@ -374,7 +374,7 @@ impl Stremio {
         let body = response
             .bytes()
             .await
-            .map_err(|e| StremioError(format!("Network error: {e}")))?;
+            .map_err(|e| StremioError(format!("Network error: {}", e.without_url())))?;
         serde_json::from_slice(&body).map_err(|e| StremioError(format!("Invalid response: {e}")))
     }
 

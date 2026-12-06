@@ -234,7 +234,7 @@ impl Downloads {
         if existing > 0 {
             request = request.header("Range", format!("bytes={existing}-"));
         }
-        let response = request.send().map_err(|e| e.to_string())?;
+        let response = request.send().map_err(|e| e.without_url().to_string())?;
         let status = response.status();
         if status.as_u16() == 416 && existing > 0 {
             // The partial file is already complete.
