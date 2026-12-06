@@ -190,6 +190,27 @@ clicking through: `XTREAM_OPEN` (`movies`, `series:<category>:<id>`, `search:<te
   - [ ] Signed `.apk` for sideloading
 - [ ] Mark the next episodes as watched when the iOS player moves through a season; resume
       position in the iOS player
+- [x] Xtream Pro: offline signed licences, encrypted backup and restore
+- [ ] Pro features and store purchases: see [docs/MONETIZATION.md](docs/MONETIZATION.md)
+
+### Xtream Pro and licences
+
+Everything above is free. Pro (Settings → Xtream Pro) currently adds encrypted backups: one file
+with the account, addons, favourites and watch history, sealed with a passphrase (Argon2id +
+XChaCha20-Poly1305). Backups go to `~/Documents/Xtream Backups` on desktop and to
+Files › On My iPad › Xtream › Backups on iOS.
+
+Licence keys are Ed25519-signed and checked offline against the public key in
+`src/pro/license.rs`. To issue them:
+
+```sh
+cargo run --bin xtream-license -- keygen ~/.config/xtream-license/signing.key  # once; back it up, never commit it
+cargo run --bin xtream-license -- issue ~/.config/xtream-license/signing.key "Buyer Name"      # lifetime
+cargo run --bin xtream-license -- issue ~/.config/xtream-license/signing.key "Buyer Name" 365  # one year
+```
+
+`keygen` prints the public key to paste into `PUBLIC_KEY`. In debug builds, `XTREAM_PRO=1`
+unlocks Pro without a key.
 
 The egui version is kept on branch `dev/v1.3`.
 
