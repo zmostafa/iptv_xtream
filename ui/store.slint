@@ -1,4 +1,4 @@
-import { Page, Card, CardRow, Shelf, CategoryItem, Details, EpisodeRow, StreamRow, DownloadRow, AddonRow, InfoRow } from "types.slint";
+import { Page, Card, CardRow, Shelf, CategoryItem, Details, EpisodeRow, StreamRow, DownloadRow, AddonRow, InfoRow, ProfileRow } from "types.slint";
 
 // Everything the Rust side reads and writes. Pages only talk to this global.
 export global Store {
@@ -109,6 +109,13 @@ export global Store {
     // Touch screens have no Cmd+V, so the Stremio field gets a Paste button where the clipboard can be read.
     in property <bool> clipboard-supported: false;
     callback paste-addon-url();
+
+    // Profiles
+    in property <[ProfileRow]> profiles;
+    in property <[ProfileRow]> other-profiles;
+    callback switch-profile(int);
+    callback add-profile();
+    callback remove-profile(int);
 
     // Xtream Pro
     in property <bool> pro-active;

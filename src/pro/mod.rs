@@ -18,12 +18,15 @@ pub const LICENSE_KEY: &str = "pro_license";
 pub enum Feature {
     /// Encrypted backup and restore of account, addons, favourites and history.
     EncryptedBackup,
+    /// More than one profile (provider account).
+    Profiles,
 }
 
 impl Feature {
     pub fn name(self) -> &'static str {
         match self {
             Feature::EncryptedBackup => "Encrypted backup",
+            Feature::Profiles => "Profiles",
         }
     }
 }

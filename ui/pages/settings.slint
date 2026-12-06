@@ -88,6 +88,60 @@ export component SettingsPage inherits Rectangle {
                     }
                 }
                 Panel {
+                    title: "Profiles";
+                    Text {
+                        text: "Each profile has its own provider account, favourites, history and downloads. Addons, Pro and settings are shared.";
+                        color: Theme.text-dim;
+                        wrap: word-wrap;
+                    }
+                    for profile in Store.profiles: HorizontalLayout {
+                        spacing: 10px;
+                        height: 40px;
+                        Icon {
+                            y: (parent.height - self.height) / 2;
+                            path: profile.active ? Icons.check-circle : Icons.tv;
+                            size: 20px;
+                            color: profile.active ? Theme.green : Theme.text-faint;
+                        }
+                        Text {
+                            text: profile.name;
+                            color: profile.active ? Theme.text : Theme.text-dim;
+                            font-weight: profile.active ? 700 : 400;
+                            vertical-alignment: center;
+                            horizontal-stretch: 1;
+                            overflow: elide;
+                        }
+                        if profile.active: Text {
+                            text: "In use";
+                            color: Theme.green;
+                            vertical-alignment: center;
+                        }
+                        if !profile.active: PillButton {
+                            text: "Switch";
+                            clicked => {
+                                Store.switch-profile(profile.id);
+                            }
+                        }
+                        if !profile.active && profile.id != 0: IconButton {
+                            y: (parent.height - self.height) / 2;
+                            icon: Icons.delete;
+                            clicked => {
+                                Store.remove-profile(profile.id);
+                            }
+                        }
+                    }
+                    HorizontalLayout {
+                        alignment: start;
+                        PillButton {
+                            icon: Icons.add;
+                            text: Store.pro-active ? "Add profile" : "Add profile (Pro)";
+                            clicked => {
+                                Store.add-profile();
+                            }
+                        }
+                    }
+                }
+                Panel {
                     title: "Xtream Pro";
                     accent: Theme.warm-gradient;
                     Text {

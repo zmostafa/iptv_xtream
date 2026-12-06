@@ -95,6 +95,7 @@ impl App {
         store.set_account_rows(ModelRc::new(VecModel::from(rows)));
         store.set_content_summary(summary.into());
         self.refresh_addon_rows();
+        self.refresh_profiles();
         self.show_pro();
     }
 

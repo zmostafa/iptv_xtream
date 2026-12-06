@@ -110,6 +110,13 @@ export component LoginPage inherits Rectangle {
                     Store.continue-offline();
                 }
             }
+            for profile in Store.other-profiles: PillButton {
+                text: "Switch to " + profile.name;
+                icon: Icons.back;
+                clicked => {
+                    Store.switch-profile(profile.id);
+                }
+            }
             Text {
                 text: "Your credentials stay on this device.";
                 color: Theme.text-faint;

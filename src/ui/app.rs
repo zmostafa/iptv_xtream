@@ -113,6 +113,7 @@ pub fn cinemeta_fallback() -> Addon {
 impl App {
     pub fn new(ui: &AppWindow) -> Rc<App> {
         let db = Database::new(&paths::database_dir());
+        crate::profiles::open_saved(&db);
         super::images::init(ImageCache::new(&paths::image_cache_dir()), crate::api::http_client());
         let api = Xtream::new(db.credentials());
         super::images::set_panel(api.clone());
@@ -178,6 +179,7 @@ impl App {
         store.set_grid_rows(ModelRc::from(self.grid.clone() as Rc<dyn slint::Model<Data = super::CardRow>>));
         self.refresh_addon_rows();
         self.refresh_downloads();
+        self.refresh_profiles();
 
         // Saved credentials: straight in (cached content works offline), account checked quietly.
         if !creds.url.is_empty() && !creds.username.is_empty() {
@@ -391,13 +393,18 @@ impl App {
         }
         let app = self.clone();
         let task_api = api.clone();
+        let profile = crate::profiles::active(&self.db);
         runtime::spawn(async move { task_api.authenticate().await }, move |result: Result<AccountInfo, ApiError>| {
+            if crate::profiles::active(&app.db) != profile {
+                return;
+            }
             let ui = app.ui();
             let store = ui.global::<Store>();
             store.set_login_busy(false);
             match result {
                 Ok(account) => {
                     app.db.save_credentials(&creds);
+                    app.name_profile_after(&creds);
                     app.db.save_account_info(&account);
                     super::images::set_panel(api.clone());
                     *app.api.borrow_mut() = api;

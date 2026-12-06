@@ -11,7 +11,7 @@
 //! - `XTREAM_ACTIONS=download,open:downloads` runs actions 2.5 s apart: `download`, `sources`,
 //!   `play`, `episode-sources:<i>`, `download-episode:<i>`, `season:<i>`, `play-source:<i>`,
 //!   `open:<view>`, `addon:<manifest url>`, `license:<token file>`, `license-remove`,
-//!   `backup-export:<passphrase>`, `backup-import:<passphrase>`.
+//!   `backup-export:<passphrase>`, `backup-import:<passphrase>`, `profile-add`, `profile:<id>`.
 
 use super::app::{App, Route, Target};
 use super::{Page, Store};
@@ -94,6 +94,9 @@ fn run_action(app: &Rc<App>, action: &str) {
             app.pro_activate();
         }
         "license-remove" => app.pro_deactivate(),
+        "profile-add" => app.add_profile(),
+        "profile" => app.switch_profile(index as u32),
+        "profile-remove" => app.remove_profile(index as u32),
         "backup-export" | "backup-import" => {
             app.ui().global::<Store>().set_backup_passphrase(arg.into());
             if name == "backup-export" {

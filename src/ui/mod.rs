@@ -10,6 +10,7 @@ mod downloads_page;
 mod images;
 mod player;
 mod pro;
+mod profiles;
 mod runtime;
 mod search;
 mod settings;
@@ -52,6 +53,9 @@ fn wire(app: &Rc<App>, ui: &AppWindow) {
     on!(on_back, |app| app.back());
     on!(on_login, |app| app.login_from_form());
     on!(on_paste_addon_url, |app| app.paste_addon_url());
+    on!(on_switch_profile, |app, id| app.switch_profile(id.max(0) as u32));
+    on!(on_add_profile, |app| app.add_profile());
+    on!(on_remove_profile, |app, id| app.remove_profile(id.max(0) as u32));
     on!(on_pro_activate, |app| app.pro_activate());
     on!(on_pro_deactivate, |app| app.pro_deactivate());
     on!(on_pro_paste_license, |app| app.pro_paste_license());

@@ -6,6 +6,9 @@ use crate::models::{
 use serde::de::DeserializeOwned;
 use serde::{Deserialize, Serialize};
 use sled::Db;
+use std::collections::HashMap;
+use std::path::{Path, PathBuf};
+use std::sync::{Arc, Mutex, RwLock};
 use std::time::{SystemTime, UNIX_EPOCH};
 
 /// Bump when the layout of cached content changes; cached content is then dropped and refetched.
@@ -33,9 +36,37 @@ pub struct Favorite {
     pub id: i64,
 }
 
+/// Keys shared by every profile; they live in the first profile's database ("home").
+const GLOBAL_PREFIXES: &[&str] = &[
+    "pro_license",
+    "profiles",
+    "active_profile",
+    "theme_",
+    "parental_",
+    "use_external_player",
+    "stremio_addons",
+    "sync_",
+    "auto_download",
+];
+
+fn is_global(key: &str) -> bool {
+    GLOBAL_PREFIXES.iter().any(|prefix| key.starts_with(prefix))
+}
+
+/// The app's key-value store. Every clone follows [`Database::switch_to`], so the downloader,
+/// metadata cache and UI all move to another profile together.
 #[derive(Clone, Debug)]
 pub struct Database {
-    db: Db,
+    inner: Arc<Inner>,
+}
+
+#[derive(Debug)]
+struct Inner {
+    home: Db,
+    home_path: PathBuf,
+    active: RwLock<(PathBuf, Db)>,
+    /// sled allows one handle per folder per process, so handles are kept and reused.
+    open: Mutex<HashMap<PathBuf, Db>>,
 }
 
 fn now_secs() -> u64 {
@@ -46,12 +77,65 @@ fn now_secs() -> u64 {
 }
 
 impl Database {
-    pub fn new(path: &std::path::Path) -> Self {
+    pub fn new(path: &Path) -> Self {
         log::info!("[DB] Opening {}", path.display());
         let db = sled::open(path).expect("Failed to open database");
-        let database = Database { db };
+        let database = Database {
+            inner: Arc::new(Inner {
+                home: db.clone(),
+                home_path: path.to_path_buf(),
+                active: RwLock::new((path.to_path_buf(), db.clone())),
+                open: Mutex::new(HashMap::from([(path.to_path_buf(), db)])),
+            }),
+        };
         database.migrate();
         database
+    }
+
+    /// Makes the database in `path` the active profile (opening it if needed).
+    pub fn switch_to(&self, path: &Path) -> Result<(), String> {
+        let db = {
+            let mut open = self.inner.open.lock().unwrap_or_else(|e| e.into_inner());
+            match open.get(path) {
+                Some(db) => db.clone(),
+                None => {
+                    log::info!("[DB] Opening {}", path.display());
+                    let db = sled::open(path).map_err(|e| format!("Could not open {}: {e}", path.display()))?;
+                    open.insert(path.to_path_buf(), db.clone());
+                    db
+                }
+            }
+        };
+        self.flush();
+        *self.inner.active.write().unwrap_or_else(|e| e.into_inner()) = (path.to_path_buf(), db);
+        self.migrate();
+        Ok(())
+    }
+
+    /// Closes a profile's database so its folder can be deleted. The active one stays open.
+    pub fn close(&self, path: &Path) -> bool {
+        if self.active_path() == path || self.inner.home_path == path {
+            return false;
+        }
+        self.inner.open.lock().unwrap_or_else(|e| e.into_inner()).remove(path);
+        true
+    }
+
+    pub fn active_path(&self) -> PathBuf {
+        self.inner.active.read().unwrap_or_else(|e| e.into_inner()).0.clone()
+    }
+
+    fn active(&self) -> Db {
+        self.inner.active.read().unwrap_or_else(|e| e.into_inner()).1.clone()
+    }
+
+    /// The tree holding `key`.
+    fn t(&self, key: &str) -> Db {
+        if is_global(key) {
+            self.inner.home.clone()
+        } else {
+            self.active()
+        }
     }
 
     fn migrate(&self) {
@@ -67,13 +151,13 @@ impl Database {
 
     pub fn save<T: Serialize>(&self, key: &str, value: &T) {
         let serialized = serde_json::to_vec(value).expect("Failed to serialize value");
-        if let Err(err) = self.db.insert(key, serialized) {
+        if let Err(err) = self.t(key).insert(key, serialized) {
             log::error!("[DB] Failed to save {key}: {err}");
         }
     }
 
     pub fn get<T: DeserializeOwned>(&self, key: &str) -> Option<T> {
-        self.db
+        self.t(key)
             .get(key)
             .ok()
             .flatten()
@@ -82,13 +166,13 @@ impl Database {
 
     fn put_bin<T: Serialize>(&self, key: &str, value: &T) {
         let serialized = bincode::serialize(value).expect("Failed to serialize value");
-        if let Err(err) = self.db.insert(key, serialized) {
+        if let Err(err) = self.t(key).insert(key, serialized) {
             log::error!("[DB] Failed to save {key}: {err}");
         }
     }
 
     fn get_bin<T: DeserializeOwned>(&self, key: &str) -> Option<T> {
-        self.db
+        self.t(key)
             .get(key)
             .ok()
             .flatten()
@@ -96,7 +180,7 @@ impl Database {
     }
 
     fn scan_bin<T: DeserializeOwned>(&self, prefix: &str) -> Vec<T> {
-        self.db
+        self.t(prefix)
             .scan_prefix(prefix)
             .values()
             .filter_map(|v| v.ok().and_then(|v| bincode::deserialize(&v).ok()))
@@ -105,7 +189,7 @@ impl Database {
 
     /// Keys under `prefix`, without reading the values.
     pub fn keys_with_prefix(&self, prefix: &str) -> Vec<String> {
-        self.db
+        self.t(prefix)
             .scan_prefix(prefix)
             .keys()
             .flatten()
@@ -114,11 +198,12 @@ impl Database {
     }
 
     fn remove_prefix(&self, prefix: &str) {
+        let tree = self.t(prefix);
         let mut batch = sled::Batch::default();
-        for key in self.db.scan_prefix(prefix).keys().flatten() {
+        for key in tree.scan_prefix(prefix).keys().flatten() {
             batch.remove(key);
         }
-        if let Err(err) = self.db.apply_batch(batch) {
+        if let Err(err) = tree.apply_batch(batch) {
             log::error!("[DB] Failed to clear {prefix}: {err}");
         }
     }
@@ -126,8 +211,9 @@ impl Database {
     /// Replaces every entry under `prefix` in one batch, so refreshed content drops items the
     /// provider removed.
     fn replace_prefix<T: Serialize>(&self, prefix: &str, items: impl Iterator<Item = (String, T)>) {
+        let tree = self.t(prefix);
         let mut batch = sled::Batch::default();
-        for key in self.db.scan_prefix(prefix).keys().flatten() {
+        for key in tree.scan_prefix(prefix).keys().flatten() {
             batch.remove(key);
         }
         for (key, item) in items {
@@ -136,13 +222,13 @@ impl Database {
                 Err(err) => log::warn!("[DB] Skipping {key}: {err}"),
             }
         }
-        if let Err(err) = self.db.apply_batch(batch) {
+        if let Err(err) = tree.apply_batch(batch) {
             log::error!("[DB] Failed to save {prefix}: {err}");
         }
     }
 
     pub fn remove(&self, key: &str) {
-        if let Err(err) = self.db.remove(key) {
+        if let Err(err) = self.t(key).remove(key) {
             log::error!("[DB] Failed to remove {key}: {err}");
         }
     }
@@ -151,26 +237,31 @@ impl Database {
     pub fn export_entries(&self, prefixes: &[&str]) -> Vec<(String, Vec<u8>)> {
         prefixes
             .iter()
-            .flat_map(|prefix| self.db.scan_prefix(prefix).flatten())
+            .flat_map(|prefix| self.t(prefix).scan_prefix(prefix).flatten())
             .filter_map(|(key, value)| Some((String::from_utf8(key.to_vec()).ok()?, value.to_vec())))
             .collect()
     }
 
     /// Writes raw entries back in one batch (restoring a backup).
     pub fn import_entries(&self, entries: &[(String, Vec<u8>)]) {
-        let mut batch = sled::Batch::default();
+        let (mut home, mut active) = (sled::Batch::default(), sled::Batch::default());
         for (key, value) in entries {
+            let batch = if is_global(key) { &mut home } else { &mut active };
             batch.insert(key.as_bytes(), value.as_slice());
         }
-        if let Err(err) = self.db.apply_batch(batch) {
-            log::error!("[DB] Failed to restore entries: {err}");
+        for (tree, batch) in [(self.inner.home.clone(), home), (self.active(), active)] {
+            if let Err(err) = tree.apply_batch(batch) {
+                log::error!("[DB] Failed to restore entries: {err}");
+            }
         }
         self.flush();
     }
 
     pub fn flush(&self) {
-        if let Err(err) = self.db.flush() {
-            log::error!("[DB] Flush failed: {err}");
+        for tree in [self.inner.home.clone(), self.active()] {
+            if let Err(err) = tree.flush() {
+                log::error!("[DB] Flush failed: {err}");
+            }
         }
     }
 
@@ -341,7 +432,7 @@ impl Database {
 
     /// Finished downloads still on disk: (id, path).
     pub fn downloads(&self) -> Vec<(u32, String)> {
-        self.db
+        self.active()
             .scan_prefix("download_")
             .keys()
             .flatten()
@@ -368,7 +459,7 @@ impl Database {
                 log::warn!("[DB] Could not delete {path}: {err}");
             }
         }
-        let _ = self.db.remove(format!("download_{stream_id}"));
+        let _ = self.active().remove(format!("download_{stream_id}"));
     }
 
     pub fn save_watched(&self, stream_id: u32) {
@@ -400,7 +491,7 @@ impl Database {
             stream_id: u32,
         }
         let mut entries: Vec<RecentlyWatchedMovie> = self
-            .db
+            .active()
             .scan_prefix("recently_watched_movie_")
             .values()
             .flatten()
@@ -441,7 +532,7 @@ impl Database {
             id: i64,
         }
         let mut entries: Vec<RecentlyWatchedSerie> = self
-            .db
+            .active()
             .scan_prefix("recently_watched_serie_")
             .values()
             .flatten()
@@ -475,7 +566,7 @@ impl Database {
     }
 
     pub fn is_favorite(&self, kind: FavoriteKind, id: i64) -> bool {
-        self.db
+        self.active()
             .contains_key(Self::favorite_key(kind, id))
             .unwrap_or(false)
     }
@@ -483,8 +574,9 @@ impl Database {
     /// Returns the new state.
     pub fn toggle_favorite(&self, kind: FavoriteKind, category_id: &str, id: i64) -> bool {
         let key = Self::favorite_key(kind, id);
-        if self.db.contains_key(&key).unwrap_or(false) {
-            let _ = self.db.remove(&key);
+        let tree = self.active();
+        if tree.contains_key(&key).unwrap_or(false) {
+            let _ = tree.remove(&key);
             false
         } else {
             self.put_bin(
