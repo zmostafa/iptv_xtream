@@ -7,6 +7,7 @@ pub mod metadata;
 pub mod models;
 pub mod paths;
 pub mod player;
+pub mod pro;
 pub mod search;
 pub mod stremio;
 pub mod sync;

@@ -141,6 +141,33 @@ impl Database {
         }
     }
 
+    pub fn remove(&self, key: &str) {
+        if let Err(err) = self.db.remove(key) {
+            log::error!("[DB] Failed to remove {key}: {err}");
+        }
+    }
+
+    /// Raw entries whose key starts with one of `prefixes` (for backups).
+    pub fn export_entries(&self, prefixes: &[&str]) -> Vec<(String, Vec<u8>)> {
+        prefixes
+            .iter()
+            .flat_map(|prefix| self.db.scan_prefix(prefix).flatten())
+            .filter_map(|(key, value)| Some((String::from_utf8(key.to_vec()).ok()?, value.to_vec())))
+            .collect()
+    }
+
+    /// Writes raw entries back in one batch (restoring a backup).
+    pub fn import_entries(&self, entries: &[(String, Vec<u8>)]) {
+        let mut batch = sled::Batch::default();
+        for (key, value) in entries {
+            batch.insert(key.as_bytes(), value.as_slice());
+        }
+        if let Err(err) = self.db.apply_batch(batch) {
+            log::error!("[DB] Failed to restore entries: {err}");
+        }
+        self.flush();
+    }
+
     pub fn flush(&self) {
         if let Err(err) = self.db.flush() {
             log::error!("[DB] Flush failed: {err}");

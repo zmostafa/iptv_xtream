@@ -31,6 +31,13 @@ libmpv2 = { version = "7.0", optional = true }
 glow = { version = "0.17", optional = true }
 # TLS comes from the platform (Security.framework on Apple, OpenSSL on Linux), so no C crypto is built on iOS.
 reqwest = { version = "0.13.5", default-features = false, features = ["native-tls", "http2", "system-proxy", "blocking"] }
+# Pro: licences are Ed25519-signed and checked offline; backups use Argon2id + XChaCha20-Poly1305.
+# All pure Rust, so they build the same on desktop, iOS and Android.
+ed25519-dalek = { version = "2", features = ["rand_core"] }
+base64 = "0.22"
+chacha20poly1305 = "0.10"
+argon2 = "0.5"
+zeroize = "1"
 
 # The renderer depends on the platform: femtovg draws with OpenGL (desktop, where libmpv renders
 # into the same GL context). iOS has no usable OpenGL in Slint, so it uses Skia on Metal.
