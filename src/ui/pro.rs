@@ -58,12 +58,14 @@ impl App {
             Err(err) => store.set_pro_error(err.to_string().into()),
         }
         self.show_pro();
+        self.apply_appearance();
     }
 
     pub fn pro_deactivate(&self) {
         self.pro.borrow_mut().deactivate(&self.db);
         self.ui().global::<Store>().set_backup_status("".into());
         self.show_pro();
+        self.apply_appearance();
     }
 
     pub fn pro_paste_license(&self) {

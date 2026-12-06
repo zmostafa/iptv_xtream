@@ -516,6 +516,64 @@ export component SettingsPage inherits Rectangle {
                         }
                     }
                 }
+                Panel {
+                    title: "Appearance";
+                    Text {
+                        text: Store.pro-active ? "Accent colour and poster size, for every profile." : "Accent colours and poster sizes are part of Xtream Pro.";
+                        color: Theme.text-dim;
+                        wrap: word-wrap;
+                    }
+                    HorizontalLayout {
+                        spacing: 14px;
+                        alignment: start;
+                        for accent[i] in Store.appearance-accents: VerticalLayout {
+                            spacing: 6px;
+                            Rectangle {
+                                x: (parent.width - self.width) / 2;
+                                width: 44px;
+                                height: 44px;
+                                border-radius: 22px;
+                                background: @linear-gradient(120deg, accent.a 0%, accent.b 100%);
+                                border-width: i == Store.appearance-accent ? 3px : 0;
+                                border-color: Theme.text;
+                                if i == Store.appearance-accent: Icon {
+                                    path: Icons.check;
+                                    size: 20px;
+                                    color: white;
+                                }
+                                TouchArea {
+                                    mouse-cursor: pointer;
+                                    clicked => {
+                                        Store.appearance-set-accent(i);
+                                    }
+                                }
+                            }
+                            Text {
+                                text: accent.name;
+                                color: i == Store.appearance-accent ? Theme.text : Theme.text-dim;
+                                font-size: 12px;
+                                horizontal-alignment: center;
+                            }
+                        }
+                    }
+                    HorizontalLayout {
+                        spacing: 8px;
+                        alignment: start;
+                        Text {
+                            text: "Posters";
+                            color: Theme.text-dim;
+                            vertical-alignment: center;
+                            width: 70px;
+                        }
+                        for size[i] in Store.appearance-posters: PillButton {
+                            text: size;
+                            active: i == Store.appearance-poster;
+                            clicked => {
+                                Store.appearance-set-poster(i);
+                            }
+                        }
+                    }
+                }
                 if Store.external-player-supported: Panel {
                     title: "Playback";
                     HorizontalLayout {

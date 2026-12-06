@@ -18,6 +18,7 @@ mod search;
 mod settings;
 mod sync;
 mod multiview;
+mod appearance;
 
 #[cfg(target_os = "ios")]
 pub(crate) use app::with_app;
@@ -69,6 +70,8 @@ fn wire(app: &Rc<App>, ui: &AppWindow) {
     on!(on_parental_remove_pin, |app| app.parental_remove_pin());
     on!(on_parental_save_words, |app| app.parental_save_words());
     on!(on_sync_enable, |app| app.sync_enable());
+    on!(on_appearance_set_accent, |app, i| app.set_accent(i.max(0) as usize));
+    on!(on_appearance_set_poster, |app, i| app.set_poster_size(i.max(0) as usize));
     on!(on_guide_toggle_favorite, |app| app.guide_toggle_favorite());
     on!(on_guide_multiview, |app| app.guide_multiview());
     on!(on_play_multiview, |app| app.play_multiview(None));

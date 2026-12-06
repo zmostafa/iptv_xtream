@@ -109,6 +109,8 @@ fn run_action(app: &Rc<App>, action: &str) {
         "wait" => {}
         "back" => app.back(),
         "stop" => app.player.stop(),
+        "accent" => app.set_accent(index),
+        "poster" => app.set_poster_size(index),
         "multiview" => app.play_multiview(None),
         "multiview-audio" => app.multiview_select(index),
         "guide-favorite" => app.guide_toggle_favorite(),

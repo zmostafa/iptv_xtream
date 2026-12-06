@@ -1,4 +1,4 @@
-import { Page, Card, CardRow, Shelf, CategoryItem, Details, EpisodeRow, StreamRow, DownloadRow, AddonRow, InfoRow, ProfileRow, GuideRow } from "types.slint";
+import { Page, Card, CardRow, Shelf, CategoryItem, Details, EpisodeRow, StreamRow, DownloadRow, AddonRow, InfoRow, ProfileRow, GuideRow, AccentChoice } from "types.slint";
 
 // Everything the Rust side reads and writes. Pages only talk to this global.
 export global Store {
@@ -150,6 +150,14 @@ export global Store {
 
     // Debug builds: scrolls Settings (XTREAM_ACTIONS=scroll:<px>).
     in property <length> debug-scroll;
+
+    // Appearance
+    in property <[AccentChoice]> appearance-accents;
+    in property <[string]> appearance-posters;
+    in property <int> appearance-accent;
+    in property <int> appearance-poster;
+    callback appearance-set-accent(int);
+    callback appearance-set-poster(int);
 
     // Sync across devices
     in property <bool> sync-enabled;

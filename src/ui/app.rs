@@ -188,6 +188,7 @@ impl App {
         self.refresh_addon_rows();
         self.refresh_downloads();
         self.refresh_profiles();
+        self.apply_appearance();
 
         // Saved credentials: straight in (cached content works offline), account checked quietly.
         if !creds.url.is_empty() && !creds.username.is_empty() {

@@ -29,6 +29,8 @@ pub enum Feature {
     Sync,
     /// Several live channels on screen at once.
     MultiView,
+    /// Accent colours and poster size.
+    Themes,
 }
 
 impl Feature {
@@ -40,6 +42,7 @@ impl Feature {
             Feature::ParentalLock => "Parental lock",
             Feature::Sync => "Sync across devices",
             Feature::MultiView => "Multi-view",
+            Feature::Themes => "Themes and poster sizes",
         }
     }
 }
