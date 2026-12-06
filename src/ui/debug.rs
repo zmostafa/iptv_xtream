@@ -109,6 +109,16 @@ fn run_action(app: &Rc<App>, action: &str) {
         "wait" => {}
         "back" => app.back(),
         "stop" => app.player.stop(),
+        "autodl-on" => app.auto_download_toggle(true),
+        "autodl-ahead" => app.auto_download_set_ahead(index),
+        "series-favorite" => {
+            if let Some((category, id)) = arg.split_once(':') {
+                let id = id.parse().unwrap_or(0);
+                if !app.db.is_favorite(crate::db::FavoriteKind::Series, id) {
+                    app.db.toggle_favorite(crate::db::FavoriteKind::Series, category, id);
+                }
+            }
+        }
         "accent" => app.set_accent(index),
         "poster" => app.set_poster_size(index),
         "multiview" => app.play_multiview(None),

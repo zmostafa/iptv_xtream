@@ -99,6 +99,7 @@ impl App {
         self.show_parental();
         self.show_pro();
         self.show_sync();
+        self.show_auto_download();
     }
 
     pub fn refresh_addon_rows(&self) {

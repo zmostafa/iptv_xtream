@@ -97,7 +97,8 @@ Next, in order of what people pay for:
 6. [x] **Multi-view**: two to four favourite live channels at once on iPad and desktop
        (limited to the account's connections; tap a tile for its sound)
 7. [x] **Themes and layout options**: six accent colours, three poster sizes
-8. [ ] **Scheduled downloads** (next episodes of followed series, overnight, Wi-Fi only)
+8. [x] **Scheduled downloads**: the next 1–3 episodes of series in My list, checked after
+       opening the app at most every six hours (still to do: Wi-Fi only, overnight)
 9. [ ] **Recording live channels** to the downloads folder
 
 Store work:

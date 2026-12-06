@@ -427,6 +427,7 @@ impl App {
                     super::images::set_panel(api.clone());
                     *app.api.borrow_mut() = api;
                     app.sync_now(false);
+                    app.auto_download_check(false);
                     if matches!(*app.route.borrow(), Route::Page(Page::Login)) {
                         app.navigate(Page::Discover);
                     }

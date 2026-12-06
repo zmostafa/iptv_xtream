@@ -409,6 +409,52 @@ export component SettingsPage inherits Rectangle {
                     }
                 }
                 Panel {
+                    title: "Automatic downloads";
+                    HorizontalLayout {
+                        spacing: 12px;
+                        Text {
+                            text: Store.autodl-status;
+                            color: Theme.text-dim;
+                            wrap: word-wrap;
+                            horizontal-stretch: 1;
+                            vertical-alignment: center;
+                        }
+                        Switch {
+                            checked: Store.autodl-enabled;
+                            toggled => {
+                                Store.autodl-toggle(self.checked);
+                            }
+                        }
+                    }
+                    if Store.autodl-enabled: HorizontalLayout {
+                        spacing: 8px;
+                        alignment: start;
+                        Text {
+                            text: "Episodes ahead";
+                            color: Theme.text-dim;
+                            vertical-alignment: center;
+                        }
+                        for n in 3: PillButton {
+                            text: n + 1;
+                            active: n + 1 == Store.autodl-ahead;
+                            clicked => {
+                                Store.autodl-set-ahead(n + 1);
+                            }
+                        }
+                        Rectangle {
+                            width: 12px;
+                        }
+                        PillButton {
+                            icon: Icons.refresh;
+                            text: Store.autodl-busy ? "Checking…" : "Check now";
+                            enabled: !Store.autodl-busy;
+                            clicked => {
+                                Store.autodl-check();
+                            }
+                        }
+                    }
+                }
+                Panel {
                     title: "Stremio addons";
                     accent: Theme.warm-gradient;
                     Text {

@@ -1,4 +1,5 @@
 pub mod api;
+pub mod auto_download;
 pub mod db;
 pub mod downloads;
 #[cfg(target_os = "ios")]

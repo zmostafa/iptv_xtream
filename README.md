@@ -214,6 +214,8 @@ Everything above is free. Pro (Settings → Xtream Pro) adds:
 - **Multi-view**: two to four favourite channels side by side (up to the number of connections
   your provider allows). Tap a tile for its sound; on iPad, double-tap to zoom it.
 - **Appearance**: accent colours and poster sizes.
+- **Automatic downloads**: the next episodes of the series in My list download by themselves,
+  ready offline.
 
 Licence keys are Ed25519-signed and checked offline against the public key in
 `src/pro/license.rs`. To issue them:

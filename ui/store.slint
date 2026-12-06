@@ -159,6 +159,15 @@ export global Store {
     callback appearance-set-accent(int);
     callback appearance-set-poster(int);
 
+    // Automatic downloads
+    in property <bool> autodl-enabled;
+    in property <int> autodl-ahead;
+    in property <bool> autodl-busy;
+    in property <string> autodl-status;
+    callback autodl-toggle(bool);
+    callback autodl-set-ahead(int);
+    callback autodl-check();
+
     // Sync across devices
     in property <bool> sync-enabled;
     in property <bool> sync-busy;

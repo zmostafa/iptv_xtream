@@ -31,6 +31,8 @@ pub enum Feature {
     MultiView,
     /// Accent colours and poster size.
     Themes,
+    /// Next episodes of favourite series downloaded automatically.
+    AutoDownload,
 }
 
 impl Feature {
@@ -43,6 +45,7 @@ impl Feature {
             Feature::Sync => "Sync across devices",
             Feature::MultiView => "Multi-view",
             Feature::Themes => "Themes and poster sizes",
+            Feature::AutoDownload => "Automatic downloads",
         }
     }
 }
