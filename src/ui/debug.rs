@@ -95,6 +95,7 @@ fn run_action(app: &Rc<App>, action: &str) {
         }
         "license-remove" => app.pro_deactivate(),
         "profile-add" => app.add_profile(),
+        "guide-play" => app.guide_play(index),
         "profile" => app.switch_profile(index as u32),
         "profile-remove" => app.remove_profile(index as u32),
         "backup-export" | "backup-import" => {
@@ -110,6 +111,12 @@ fn run_action(app: &Rc<App>, action: &str) {
 }
 
 fn open_view(app: &Rc<App>, open: &str) {
+    if let Some((category, id)) = open.strip_prefix("guide:").and_then(|rest| rest.split_once(':')) {
+        if let Some(stream) = app.db.get_live_stream(category, id.parse().unwrap_or(0)) {
+            app.open_guide(&stream);
+        }
+        return;
+    }
     if let Some(target) = open.strip_prefix("play:") {
         let title = std::path::Path::new(target)
             .file_name()

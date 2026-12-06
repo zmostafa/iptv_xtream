@@ -20,6 +20,8 @@ pub enum Feature {
     EncryptedBackup,
     /// More than one profile (provider account).
     Profiles,
+    /// TV guide per channel and catch-up playback.
+    TvGuide,
 }
 
 impl Feature {
@@ -27,6 +29,7 @@ impl Feature {
         match self {
             Feature::EncryptedBackup => "Encrypted backup",
             Feature::Profiles => "Profiles",
+            Feature::TvGuide => "TV guide and catch-up",
         }
     }
 }

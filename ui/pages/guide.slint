@@ -1,0 +1,154 @@
+import { Theme, Icons } from "../theme.slint";
+import { Store } from "../store.slint";
+import { PillButton, Icon, LoadingDots } from "../widgets.slint";
+
+// One channel's TV guide: live now, the schedule by day, and catch-up for archived programmes.
+export component GuidePage inherits Rectangle {
+    property <length> row-height: 76px;
+    property <length> row-spacing: 4px;
+    property <int> scroll-to: Store.guide-scroll-index;
+    changed scroll-to => {
+        list.content-y = -max(0, self.scroll-to - 1) * (self.row-height + self.row-spacing);
+    }
+    VerticalLayout {
+        padding-left: Theme.page-padding;
+        padding-right: Theme.page-padding;
+        padding-top: 22px;
+        spacing: 16px;
+        HorizontalLayout {
+            spacing: 18px;
+            height: 104px;
+            Rectangle {
+                width: 168px;
+                border-radius: 14px;
+                background: Theme.surface-2;
+                Image {
+                    width: parent.width - 28px;
+                    height: parent.height - 28px;
+                    source: Store.guide-logo;
+                    image-fit: contain;
+                }
+            }
+            VerticalLayout {
+                alignment: center;
+                spacing: 8px;
+                Text {
+                    text: Store.guide-title;
+                    color: Theme.text;
+                    font-size: 26px;
+                    font-weight: 800;
+                    overflow: elide;
+                }
+                Text {
+                    text: Store.guide-now;
+                    color: Theme.text-dim;
+                    overflow: elide;
+                }
+                HorizontalLayout {
+                    alignment: start;
+                    spacing: 10px;
+                    PillButton {
+                        primary: true;
+                        icon: Icons.play;
+                        text: "Watch live";
+                        clicked => {
+                            Store.guide-watch-live();
+                        }
+                    }
+                }
+            }
+        }
+        if Store.guide-days.length > 0: Flickable {
+            height: 40px;
+            content-width: max(self.width, chips.preferred-width);
+            chips := HorizontalLayout {
+                spacing: 8px;
+                alignment: start;
+                for day[i] in Store.guide-days: PillButton {
+                    text: day;
+                    active: i == Store.guide-day-index;
+                    clicked => {
+                        Store.guide-select-day(i);
+                    }
+                }
+            }
+        }
+        if Store.guide-loading: HorizontalLayout {
+            alignment: center;
+            height: 60px;
+            LoadingDots { }
+        }
+        if Store.guide-note != "": Text {
+            text: Store.guide-note;
+            color: Theme.text-dim;
+            wrap: word-wrap;
+        }
+        list := Flickable {
+            vertical-stretch: 1;
+            content-height: rows.preferred-height;
+            rows := VerticalLayout {
+                alignment: start;
+                spacing: root.row-spacing;
+                padding-bottom: 24px;
+                for row[i] in Store.guide-rows: Rectangle {
+                    height: root.row-height;
+                    border-radius: 12px;
+                    background: row.state == 1 ? Theme.accent.with-alpha(0.14) : touch.has-hover && row.can-play ? Theme.surface-2 : transparent;
+                    touch := TouchArea {
+                        enabled: row.can-play;
+                        mouse-cursor: row.can-play ? pointer : default;
+                        clicked => {
+                            Store.guide-play(i);
+                        }
+                    }
+                    HorizontalLayout {
+                        padding-left: 14px;
+                        padding-right: 14px;
+                        spacing: 16px;
+                        Text {
+                            width: 116px;
+                            text: row.time;
+                            color: row.state == 1 ? Theme.accent : Theme.text-faint;
+                            font-weight: 600;
+                            vertical-alignment: center;
+                        }
+                        VerticalLayout {
+                            alignment: center;
+                            spacing: 4px;
+                            horizontal-stretch: 1;
+                            Text {
+                                text: row.title;
+                                color: row.state == 0 && !row.can-play ? Theme.text-dim : Theme.text;
+                                font-weight: 600;
+                                overflow: elide;
+                            }
+                            if row.description != "": Text {
+                                text: row.description;
+                                color: Theme.text-faint;
+                                font-size: 12px;
+                                overflow: elide;
+                            }
+                            if row.state == 1: Rectangle {
+                                height: 3px;
+                                border-radius: 2px;
+                                background: Theme.surface-3;
+                                Rectangle {
+                                    x: 0;
+                                    width: parent.width * row.progress;
+                                    border-radius: 2px;
+                                    background: Theme.accent;
+                                }
+                            }
+                        }
+                        if row.can-play: Icon {
+                            y: (parent.height - self.height) / 2;
+                            path: row.state == 1 ? Icons.play : Icons.refresh;
+                            size: 22px;
+                            color: Theme.accent;
+                        }
+                    }
+                }
+            }
+        }
+    }
+}

@@ -1,5 +1,6 @@
 pub mod de;
 pub mod display;
+pub mod epg;
 pub mod live;
 pub mod movies;
 pub mod series;

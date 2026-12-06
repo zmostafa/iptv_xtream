@@ -5,6 +5,7 @@ mod cards;
 mod debug;
 mod details;
 mod discover;
+mod guide;
 mod dock_icon;
 mod downloads_page;
 mod images;
@@ -70,6 +71,9 @@ fn wire(app: &Rc<App>, ui: &AppWindow) {
     on!(on_select_category, |app, index| app.select_category(index.max(0) as usize));
     on!(on_set_columns, |app, columns| app.grid.set_columns(columns.max(1) as usize));
 
+    on!(on_guide_watch_live, |app| app.guide_watch_live());
+    on!(on_guide_select_day, |app, index| app.guide_select_day(index.max(0) as usize));
+    on!(on_guide_play, |app, index| app.guide_play(index.max(0) as usize));
     on!(on_select_season, |app, index| app.select_season(index.max(0) as usize));
     on!(on_play_details, |app| app.play_details());
     on!(on_toggle_favorite, |app| app.toggle_favorite());

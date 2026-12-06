@@ -1,4 +1,4 @@
-export enum Page { login, discover, live, movies, series, details, search, library, downloads, stremio, settings, player }
+export enum Page { login, discover, live, movies, series, details, guide, search, library, downloads, stremio, settings, player }
 
 // kind: 0 live channel, 1 provider movie, 2 provider series, 3 Stremio movie, 4 Stremio series
 export struct Card {
@@ -90,6 +90,16 @@ export struct AddonRow {
     description: string,
     kinds: string,
     builtin: bool,
+}
+
+// state: 0 finished, 1 on now, 2 later
+export struct GuideRow {
+    time: string,
+    title: string,
+    description: string,
+    state: int,
+    can-play: bool,
+    progress: float,
 }
 
 export struct ProfileRow {

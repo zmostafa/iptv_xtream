@@ -32,6 +32,7 @@ pub enum Target {
 pub enum Route {
     Page(Page),
     Details(Target),
+    Guide(LiveStream),
     Player,
 }
 
@@ -49,6 +50,7 @@ pub struct App {
     pub browse: RefCell<BrowseState>,
     pub grid: Rc<GridModel>,
     pub details: RefCell<Option<DetailsState>>,
+    pub guide: RefCell<Option<super::guide::GuideState>>,
     pub sources: RefCell<Vec<SourceEntry>>,
     pub search: RefCell<SearchState>,
     pub discover: RefCell<DiscoverCache>,
@@ -142,6 +144,7 @@ impl App {
             browse: RefCell::new(BrowseState::default()),
             grid: GridModel::new(),
             details: RefCell::new(None),
+            guide: RefCell::new(None),
             sources: RefCell::new(Vec::new()),
             search: RefCell::new(SearchState::default()),
             discover: RefCell::new(DiscoverCache::default()),
@@ -262,7 +265,7 @@ impl App {
     // Navigation ------------------------------------------------------------------------
 
     pub fn navigate(self: &Rc<Self>, page: Page) {
-        let root = !matches!(page, Page::Details | Page::Player);
+        let root = !matches!(page, Page::Details | Page::Guide | Page::Player);
         if root {
             // Sidebar sections start a fresh history from Discover.
             let mut history = self.history.borrow_mut();
@@ -313,6 +316,7 @@ impl App {
         let page = match &route {
             Route::Page(page) => *page,
             Route::Details(_) => Page::Details,
+            Route::Guide(_) => Page::Guide,
             Route::Player => Page::Player,
         };
         store.set_page(page);
@@ -327,6 +331,7 @@ impl App {
             Route::Page(Page::Stremio) => self.show_stremio(),
             Route::Page(Page::Settings) => self.show_settings(),
             Route::Details(target) => self.show_details(target),
+            Route::Guide(stream) => self.show_guide(stream),
             _ => {}
         }
     }
@@ -337,7 +342,11 @@ impl App {
         match card.kind {
             KIND_LIVE => {
                 if let Some(stream) = self.db.get_live_stream(category, id.parse().unwrap_or(0)) {
-                    self.play_live(&stream);
+                    if self.pro.borrow().allows(crate::pro::Feature::TvGuide) {
+                        self.open_guide(&stream);
+                    } else {
+                        self.play_live(&stream);
+                    }
                 }
             }
             KIND_MOVIE => match self.db.get_individual_movie(category, id.parse().unwrap_or(0)) {

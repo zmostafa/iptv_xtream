@@ -1,4 +1,4 @@
-import { Page, Card, CardRow, Shelf, CategoryItem, Details, EpisodeRow, StreamRow, DownloadRow, AddonRow, InfoRow, ProfileRow } from "types.slint";
+import { Page, Card, CardRow, Shelf, CategoryItem, Details, EpisodeRow, StreamRow, DownloadRow, AddonRow, InfoRow, ProfileRow, GuideRow } from "types.slint";
 
 // Everything the Rust side reads and writes. Pages only talk to this global.
 export global Store {
@@ -63,6 +63,20 @@ export global Store {
     callback play-episode(int);
     callback download-episode(int);
     callback episode-sources(int);
+
+    // TV guide
+    in property <string> guide-title;
+    in property <image> guide-logo;
+    in property <string> guide-now;
+    in property <[string]> guide-days;
+    in property <int> guide-day-index;
+    in property <[GuideRow]> guide-rows;
+    in property <int> guide-scroll-index;
+    in property <bool> guide-loading;
+    in property <string> guide-note;
+    callback guide-watch-live();
+    callback guide-select-day(int);
+    callback guide-play(int);
 
     // Stream sources sheet (Stremio addons)
     in property <bool> sources-visible;

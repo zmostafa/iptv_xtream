@@ -182,6 +182,26 @@ impl Xtream {
             .await
     }
 
+    /// The channel's guide, including past programmes that can be replayed (catch-up).
+    pub async fn epg(&self, stream_id: u32) -> Result<Vec<crate::models::epg::Programme>, ApiError> {
+        let value: serde_json::Value = self
+            .call(&format!("&action=get_simple_data_table&stream_id={stream_id}"))
+            .await?;
+        Ok(crate::models::epg::parse(&value))
+    }
+
+    /// Replays a past programme from the panel's archive.
+    pub fn catchup_url(&self, stream_id: u32, programme: &crate::models::epg::Programme) -> Option<String> {
+        let start = crate::models::epg::catchup_start(&programme.start_local)?;
+        let minutes = ((programme.end - programme.start) / 60).max(1);
+        Some(format!(
+            "{}/timeshift/{}/{}/{minutes}/{start}/{stream_id}.ts",
+            self.creds.base_url(),
+            self.creds.username,
+            self.creds.password,
+        ))
+    }
+
     async fn list<T: DeserializeOwned>(&self, query: &str) -> Result<Vec<T>, ApiError> {
         let (items, skipped) = parse_list(self.call(query).await?)?;
         if skipped > 0 {

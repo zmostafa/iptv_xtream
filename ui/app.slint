@@ -11,6 +11,7 @@ import { SearchPage, LibraryPage, StremioPage } from "pages/library.slint";
 import { DownloadsPage } from "pages/downloads.slint";
 import { SettingsPage } from "pages/settings.slint";
 import { PlayerPage } from "pages/player.slint";
+import { GuidePage } from "pages/guide.slint";
 
 export { Store, Theme }
 
@@ -234,6 +235,7 @@ export component AppWindow inherits Window {
                     if Store.page == Page.discover: DiscoverPage { }
                     if Store.page == Page.live || Store.page == Page.movies || Store.page == Page.series: BrowsePage { }
                     if Store.page == Page.details: DetailsPage { }
+                    if Store.page == Page.guide: GuidePage { }
                     if Store.page == Page.search: SearchPage { }
                     if Store.page == Page.library: LibraryPage { }
                     if Store.page == Page.downloads: DownloadsPage { }
