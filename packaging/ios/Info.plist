@@ -43,6 +43,10 @@
     </array>
     <key>UIRequiresFullScreen</key>
     <true/>
+    <key>UIFileSharingEnabled</key>
+    <true/>
+    <key>LSSupportsOpeningDocumentsInPlace</key>
+    <true/>
     <key>NSLocalNetworkUsageDescription</key>
     <string>Xtream connects to your IPTV provider, which may be on your local network.</string>
     <!-- Slint's winit backend adopts the UIScene lifecycle through this delegate class, so it must

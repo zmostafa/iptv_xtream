@@ -9,6 +9,7 @@ mod dock_icon;
 mod downloads_page;
 mod images;
 mod player;
+mod pro;
 mod runtime;
 mod search;
 mod settings;
@@ -51,6 +52,12 @@ fn wire(app: &Rc<App>, ui: &AppWindow) {
     on!(on_back, |app| app.back());
     on!(on_login, |app| app.login_from_form());
     on!(on_paste_addon_url, |app| app.paste_addon_url());
+    on!(on_pro_activate, |app| app.pro_activate());
+    on!(on_pro_deactivate, |app| app.pro_deactivate());
+    on!(on_pro_paste_license, |app| app.pro_paste_license());
+    on!(on_backup_export, |app| app.backup_export());
+    on!(on_backup_import, |app| app.backup_import());
+    on!(on_open_backups_folder, |app| app.open_backups_folder());
     on!(on_continue_offline, |app| app.navigate(Page::Discover));
     on!(on_open_card, |app, card| app.open_card(&card));
 

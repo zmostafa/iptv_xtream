@@ -10,7 +10,8 @@
 //! - `XTREAM_WINDOW_SIZE=390x844` resizes the window (logical pixels).
 //! - `XTREAM_ACTIONS=download,open:downloads` runs actions 2.5 s apart: `download`, `sources`,
 //!   `play`, `episode-sources:<i>`, `download-episode:<i>`, `season:<i>`, `play-source:<i>`,
-//!   `open:<view>`, `addon:<manifest url>`.
+//!   `open:<view>`, `addon:<manifest url>`, `license:<token file>`, `license-remove`,
+//!   `backup-export:<passphrase>`, `backup-import:<passphrase>`.
 
 use super::app::{App, Route, Target};
 use super::{Page, Store};
@@ -86,6 +87,20 @@ fn run_action(app: &Rc<App>, action: &str) {
         "addon" => {
             app.ui().global::<Store>().set_addon_url(arg.into());
             app.add_addon();
+        }
+        "license" => {
+            let token = std::fs::read_to_string(arg).unwrap_or_default();
+            app.ui().global::<Store>().set_pro_license_input(token.trim().into());
+            app.pro_activate();
+        }
+        "license-remove" => app.pro_deactivate(),
+        "backup-export" | "backup-import" => {
+            app.ui().global::<Store>().set_backup_passphrase(arg.into());
+            if name == "backup-export" {
+                app.backup_export();
+            } else {
+                app.backup_import();
+            }
         }
         _ => log::warn!("Unknown XTREAM_ACTIONS entry {action}"),
     }

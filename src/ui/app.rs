@@ -59,6 +59,7 @@ pub struct App {
     /// Details fetched from the panel this session (each item at most once).
     pub fetched: RefCell<HashSet<String>>,
     pub use_external: Cell<bool>,
+    pub pro: RefCell<crate::pro::Entitlements>,
     pub refreshing: Cell<bool>,
     toast_timer: slint::Timer,
     status_timer: slint::Timer,
@@ -132,6 +133,7 @@ impl App {
             addons: RefCell::new(addons),
             player: Player::new(ui, &paths::player_dir()),
             use_external: Cell::new(db.get("use_external_player").unwrap_or(false)),
+            pro: RefCell::new(crate::pro::Entitlements::load(&db, super::pro::now_secs())),
             api: RefCell::new(api),
             downloads,
             route: RefCell::new(Route::Page(Page::Login)),
@@ -217,6 +219,15 @@ impl App {
         !self.db.get_movies_categories().is_empty()
             || !self.db.get_series_categories().is_empty()
             || !self.db.get_live_categories().is_empty()
+    }
+
+    /// Re-reads the saved addons, e.g. after restoring a backup.
+    pub fn reload_addons(&self) {
+        let mut addons = self.db.addons();
+        if !addons.iter().any(|a| a.manifest.id == "com.linvo.cinemeta") {
+            addons.insert(0, cinemeta_fallback());
+        }
+        self.addons.replace(addons);
     }
 
     // Messages --------------------------------------------------------------------------
@@ -617,7 +628,7 @@ pub fn open_external(target: &str) {
 }
 
 /// Text from the system clipboard. Only iOS can read it here; the desktop fields paste with Cmd+V.
-fn system_clipboard_text() -> Option<String> {
+pub(super) fn system_clipboard_text() -> Option<String> {
     #[cfg(target_os = "ios")]
     {
         crate::ios::clipboard_text()

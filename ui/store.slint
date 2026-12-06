@@ -109,6 +109,23 @@ export global Store {
     // Touch screens have no Cmd+V, so the Stremio field gets a Paste button where the clipboard can be read.
     in property <bool> clipboard-supported: false;
     callback paste-addon-url();
+
+    // Xtream Pro
+    in property <bool> pro-active;
+    in property <bool> pro-licensed;
+    in property <string> pro-status;
+    in property <string> pro-error;
+    in-out property <string> pro-license-input;
+    callback pro-activate();
+    callback pro-deactivate();
+    callback pro-paste-license();
+    in-out property <string> backup-passphrase;
+    in property <string> backup-status;
+    in property <bool> backup-busy;
+    in property <string> backup-folder;
+    callback backup-export();
+    callback backup-import();
+    callback open-backups-folder();
     in property <string> data-dir;
     callback set-external-player(bool);
     callback refresh-content();

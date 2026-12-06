@@ -312,6 +312,8 @@ export component ShelfView inherits VerticalLayout {
 export component SearchField inherits Rectangle {
     in-out property <string> text;
     in property <string> placeholder;
+    in property <bool> password;
+    in property <string> icon: Icons.search;
     callback edited(string);
     callback accepted(string);
     height: 40px;
@@ -326,7 +328,7 @@ export component SearchField inherits Rectangle {
         spacing: 10px;
         Icon {
             y: (parent.height - self.height) / 2;
-            path: Icons.search;
+            path: root.icon;
             size: 18px;
             color: Theme.text-faint;
         }

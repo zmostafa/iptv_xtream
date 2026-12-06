@@ -43,6 +43,31 @@ pub fn downloads_dir() -> PathBuf {
     data_dir().join("downloads")
 }
 
+/// Encrypted backups. On iOS, the app's Documents folder (shown in the Files app, so backups can
+/// be copied off the device); elsewhere the user's Documents folder.
+pub fn backups_dir() -> PathBuf {
+    if cfg!(target_os = "ios") {
+        if let Some(home) = std::env::var_os("HOME") {
+            return PathBuf::from(home).join("Documents").join("Backups");
+        }
+    }
+    dirs::document_dir()
+        .map(|d| d.join("Xtream Backups"))
+        .unwrap_or_else(|| data_dir().join("backups"))
+}
+
+/// Where the backups folder is, in words the user recognises.
+pub fn backups_dir_label() -> String {
+    if cfg!(target_os = "ios") {
+        return "Files › On My iPad › Xtream › Backups".into();
+    }
+    let dir = backups_dir();
+    match dirs::home_dir().and_then(|home| dir.strip_prefix(home).ok().map(|rest| rest.to_path_buf())) {
+        Some(rest) => format!("~/{}", rest.display()),
+        None => dir.display().to_string(),
+    }
+}
+
 /// The player's resume positions and temporary playlists.
 pub fn player_dir() -> PathBuf {
     data_dir().join("player")

@@ -88,6 +88,107 @@ export component SettingsPage inherits Rectangle {
                     }
                 }
                 Panel {
+                    title: "Xtream Pro";
+                    accent: Theme.warm-gradient;
+                    Text {
+                        text: Store.pro-status;
+                        color: Store.pro-active ? Theme.green : Theme.text-dim;
+                        wrap: word-wrap;
+                    }
+                    if !Store.pro-licensed: HorizontalLayout {
+                        spacing: 10px;
+                        SearchField {
+                            placeholder: "Licence key (XTR1…)";
+                            icon: Icons.star;
+                            horizontal-stretch: 1;
+                            text <=> Store.pro-license-input;
+                            accepted => {
+                                Store.pro-activate();
+                            }
+                        }
+                        if Store.clipboard-supported: PillButton {
+                            text: "Paste";
+                            clicked => {
+                                Store.pro-paste-license();
+                            }
+                        }
+                        PillButton {
+                            primary: true;
+                            text: "Activate";
+                            enabled: Store.pro-license-input != "";
+                            clicked => {
+                                Store.pro-activate();
+                            }
+                        }
+                    }
+                    if Store.pro-error != "": Text {
+                        text: Store.pro-error;
+                        color: Theme.red.brighter(0.4);
+                        wrap: word-wrap;
+                    }
+                    Text {
+                        text: "Encrypted backup";
+                        color: Theme.text;
+                        font-weight: 700;
+                    }
+                    Text {
+                        text: Store.pro-active
+                            ? "One file with your account, addons, favourites and watch history, sealed with your passphrase (Argon2id + XChaCha20-Poly1305). Restore it on a new device or after reinstalling. Saved in " + Store.backup-folder + "."
+                            : "Pro: move your account, addons, favourites and watch history to a new device in one encrypted file.";
+                        color: Theme.text-dim;
+                        wrap: word-wrap;
+                    }
+                    if Store.pro-active: HorizontalLayout {
+                        spacing: 10px;
+                        SearchField {
+                            placeholder: "Backup passphrase (8+ characters)";
+                            icon: Icons.lock;
+                            password: true;
+                            horizontal-stretch: 1;
+                            text <=> Store.backup-passphrase;
+                        }
+                        if Store.backup-busy: LoadingDots { }
+                        if !Store.backup-busy: PillButton {
+                            primary: true;
+                            icon: Icons.download;
+                            text: "Back up";
+                            enabled: Store.backup-passphrase != "";
+                            clicked => {
+                                Store.backup-export();
+                            }
+                        }
+                        if !Store.backup-busy: PillButton {
+                            icon: Icons.refresh;
+                            text: "Restore latest";
+                            enabled: Store.backup-passphrase != "";
+                            clicked => {
+                                Store.backup-import();
+                            }
+                        }
+                        if !Store.clipboard-supported: PillButton {
+                            icon: Icons.folder;
+                            text: "Folder";
+                            clicked => {
+                                Store.open-backups-folder();
+                            }
+                        }
+                    }
+                    if Store.backup-status != "": Text {
+                        text: Store.backup-status;
+                        color: Theme.text-dim;
+                        wrap: word-wrap;
+                    }
+                    if Store.pro-licensed: HorizontalLayout {
+                        alignment: start;
+                        PillButton {
+                            text: "Remove licence from this device";
+                            clicked => {
+                                Store.pro-deactivate();
+                            }
+                        }
+                    }
+                }
+                Panel {
                     title: "Stremio addons";
                     accent: Theme.warm-gradient;
                     Text {
