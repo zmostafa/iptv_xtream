@@ -104,6 +104,14 @@ pub fn remove(db: &Database, id: u32) -> Result<(), String> {
     db.save(PROFILES_KEY, &profiles);
     db.flush();
     let dir = dir(id);
+    if let Some((url, username)) = db.login_in(&dir) {
+        let others_use_it = profiles
+            .iter()
+            .any(|p| db.login_in(&self::dir(p.id)).is_some_and(|l| l == (url.clone(), username.clone())));
+        if !others_use_it {
+            crate::secrets::delete(&crate::secrets::account(&url, &username));
+        }
+    }
     if db.close(&dir) && dir.exists() {
         std::fs::remove_dir_all(&dir).map_err(|e| format!("Could not delete {}: {e}", dir.display()))?;
     }

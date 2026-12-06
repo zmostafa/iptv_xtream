@@ -10,6 +10,7 @@ pub mod player;
 pub mod pro;
 pub mod parental;
 pub mod profiles;
+pub mod secrets;
 pub mod search;
 pub mod stremio;
 pub mod sync;

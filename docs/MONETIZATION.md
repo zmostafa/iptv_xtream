@@ -92,8 +92,8 @@ Next, in order of what people pay for:
 4. [x] **Continue watching across devices**: resume points, favourites and history in an
        encrypted sync file in a shared folder (iCloud Drive, Dropbox…), merged per key by
        newest change
-5. [ ] **Credentials in the OS keychain** (Keychain on Apple, Secret Service on Linux,
-       Keystore on Android) instead of the app database; free for everyone, used in marketing
+5. [x] **Credentials in the OS keychain** on macOS and iOS instead of the app database; free
+       for everyone, used in marketing. Still to do: Secret Service on Linux, Keystore on Android
 6. [ ] **Multi-view**: two to four live channels at once on iPad and desktop
 7. [ ] **Themes and layout options** (accent colours, poster size, list or grid)
 8. [ ] **Scheduled downloads** (next episodes of followed series, overnight, Wi-Fi only)

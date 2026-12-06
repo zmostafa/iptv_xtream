@@ -195,6 +195,10 @@ clicking through: `XTREAM_OPEN` (`movies`, `series:<category>:<id>`, `search:<te
 
 ### Xtream Pro and licences
 
+Provider passwords are kept in the Keychain on macOS and iOS, not in the app's database (debug
+desktop builds only use it with `XTREAM_KEYCHAIN=1`, since macOS asks again for every new
+build).
+
 Everything above is free. Pro (Settings → Xtream Pro) adds:
 
 - **Encrypted backups**: one file with the account, addons, favourites and watch history,

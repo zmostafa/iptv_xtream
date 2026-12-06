@@ -147,20 +147,29 @@ impl Database {
         database
     }
 
+    fn handle(&self, path: &Path) -> Result<Db, String> {
+        let mut open = self.inner.open.lock().unwrap_or_else(|e| e.into_inner());
+        match open.get(path) {
+            Some(db) => Ok(db.clone()),
+            None => {
+                log::info!("[DB] Opening {}", path.display());
+                let db = sled::open(path).map_err(|e| format!("Could not open {}: {e}", path.display()))?;
+                open.insert(path.to_path_buf(), db.clone());
+                Ok(db)
+            }
+        }
+    }
+
+    /// The provider login (url, username) saved in another profile's database.
+    pub fn login_in(&self, path: &Path) -> Option<(String, String)> {
+        let db = self.handle(path).ok()?;
+        let read = |key: &str| -> Option<String> { serde_json::from_slice(&db.get(key).ok()??).ok() };
+        Some((read("api_url")?, read("username")?))
+    }
+
     /// Makes the database in `path` the active profile (opening it if needed).
     pub fn switch_to(&self, path: &Path) -> Result<(), String> {
-        let db = {
-            let mut open = self.inner.open.lock().unwrap_or_else(|e| e.into_inner());
-            match open.get(path) {
-                Some(db) => db.clone(),
-                None => {
-                    log::info!("[DB] Opening {}", path.display());
-                    let db = sled::open(path).map_err(|e| format!("Could not open {}: {e}", path.display()))?;
-                    open.insert(path.to_path_buf(), db.clone());
-                    db
-                }
-            }
-        };
+        let db = self.handle(path)?;
         self.flush();
         *self.inner.active.write().unwrap_or_else(|e| e.into_inner()) = (path.to_path_buf(), db);
         self.migrate();
@@ -450,18 +459,34 @@ impl Database {
 
     // Credentials -----------------------------------------------------------------------
 
+    /// The password lives in the OS keychain when there is one; a password still in the database
+    /// (older versions, restored backups, no keychain) is moved there on first read.
     pub fn credentials(&self) -> Credentials {
-        Credentials {
-            url: self.get("api_url").unwrap_or_default(),
-            username: self.get("username").unwrap_or_default(),
-            password: self.get("password").unwrap_or_default(),
-        }
+        let url: String = self.get("api_url").unwrap_or_default();
+        let username: String = self.get("username").unwrap_or_default();
+        let account = crate::secrets::account(&url, &username);
+        let password = match self.get::<String>("password").filter(|p| !p.is_empty()) {
+            Some(password) => {
+                if crate::secrets::set(&account, &password) {
+                    self.remove("password");
+                    self.flush();
+                }
+                password
+            }
+            None => crate::secrets::get(&account).unwrap_or_default(),
+        };
+        Credentials { url, username, password }
     }
 
     pub fn save_credentials(&self, creds: &Credentials) {
         self.save("api_url", &creds.url);
         self.save("username", &creds.username);
-        self.save("password", &creds.password);
+        if crate::secrets::set(&crate::secrets::account(&creds.url, &creds.username), &creds.password) {
+            self.remove("password");
+        } else {
+            self.save("password", &creds.password);
+        }
+        self.flush();
     }
 
     pub fn account_info(&self) -> Option<AccountInfo> {
@@ -818,5 +843,33 @@ impl Database {
             .iter()
             .filter_map(|f| self.get_live_stream(&f.category_id, f.id as u32))
             .collect()
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn passwords_live_in_the_keychain() {
+        let dir = std::env::temp_dir().join(format!("xtream-db-secrets-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        let db = Database::new(&dir);
+        let creds = Credentials {
+            url: "http://keychain-test.example".into(),
+            username: "unit".into(),
+            password: "s3cret".into(),
+        };
+        db.save_credentials(&creds);
+        assert_eq!(db.get::<String>("password"), None);
+        assert_eq!(db.credentials(), creds);
+
+        // A password left in the database by an older version moves to the keychain.
+        db.save("password", &"older".to_string());
+        assert_eq!(db.credentials().password, "older");
+        assert_eq!(db.get::<String>("password"), None);
+        assert_eq!(db.credentials().password, "older");
+        drop(db);
+        let _ = std::fs::remove_dir_all(dir);
     }
 }

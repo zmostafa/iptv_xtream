@@ -70,11 +70,17 @@ struct Contents {
 
 /// Encrypts the user's data with `passphrase`.
 pub fn export(db: &Database, passphrase: &str, now: u64) -> Result<Vec<u8>, BackupError> {
-    let entries = db
+    let mut entries: Vec<(String, String)> = db
         .export_entries(USER_KEYS)
         .into_iter()
         .map(|(key, value)| (key, STANDARD.encode(value)))
         .collect();
+    // The password is in the keychain, not the database; the backup still needs it.
+    let password = Zeroizing::new(db.credentials().password);
+    if !password.is_empty() && !entries.iter().any(|(key, _)| key == "password") {
+        let value = Zeroizing::new(serde_json::to_vec(&*password).map_err(|_| BackupError::Crypto)?);
+        entries.push(("password".into(), STANDARD.encode(&*value)));
+    }
     let contents = Contents {
         created: now,
         app_version: env!("CARGO_PKG_VERSION").into(),
