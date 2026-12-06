@@ -64,6 +64,7 @@ pub struct App {
     pub pro: RefCell<crate::pro::Entitlements>,
     pub refreshing: Cell<bool>,
     pub parental: super::parental::ParentalState,
+    pub sync: super::sync::SyncState,
     toast_timer: slint::Timer,
     status_timer: slint::Timer,
 }
@@ -155,6 +156,7 @@ impl App {
             fetched: RefCell::new(HashSet::new()),
             refreshing: Cell::new(false),
             parental: Default::default(),
+            sync: Default::default(),
             toast_timer: slint::Timer::default(),
             status_timer: slint::Timer::default(),
             db,
@@ -299,9 +301,12 @@ impl App {
         self.show_route(previous.unwrap_or(Route::Page(Page::Discover)));
     }
 
-    fn leave_player(&self) {
+    fn leave_player(self: &Rc<Self>) {
         if matches!(*self.route.borrow(), Route::Player) {
+            self.player.save_position(&self.db);
             self.player.stop();
+            self.db.flush();
+            self.sync_soon();
             let ui = self.ui();
             if ui.window().is_fullscreen() {
                 ui.window().set_fullscreen(false);
@@ -420,6 +425,7 @@ impl App {
                     app.db.save_account_info(&account);
                     super::images::set_panel(api.clone());
                     *app.api.borrow_mut() = api;
+                    app.sync_now(false);
                     if matches!(*app.route.borrow(), Route::Page(Page::Login)) {
                         app.navigate(Page::Discover);
                     }
@@ -479,6 +485,15 @@ impl App {
         );
     }
 
+    /// Favourites, history or resume points changed behind the UI's back (a sync).
+    pub fn library_changed(self: &Rc<Self>) {
+        *self.discover.borrow_mut() = DiscoverCache::default();
+        let route = self.route.borrow().clone();
+        if matches!(route, Route::Page(_)) {
+            self.show_route(route);
+        }
+    }
+
     pub fn content_changed(self: &Rc<Self>) {
         self.apply_parental_filter();
         self.content_version.set(self.content_version.get() + 1);
@@ -511,7 +526,14 @@ impl App {
 
     // Playback --------------------------------------------------------------------------
 
-    pub fn play(self: &Rc<Self>, request: PlayRequest) {
+    pub fn play(self: &Rc<Self>, mut request: PlayRequest) {
+        if !request.live {
+            for item in &mut request.items {
+                if let Some(resume) = item.watch_id.and_then(|id| self.db.resume(id)) {
+                    item.resume = resume.position;
+                }
+            }
+        }
         let ui = self.ui();
         let store = ui.global::<Store>();
         store.set_player_title(request.title.clone().into());
@@ -557,6 +579,7 @@ impl App {
                         url: api.live_url(c),
                         title: c.name.clone(),
                         watch_id: None,
+                        resume: 0.0,
                     })
                     .collect(),
                 start,
@@ -590,6 +613,7 @@ impl App {
                     .unwrap_or_else(|| api.episode_url(&episode.id, &episode.container_extension)),
                 title: episode_title(&series.name, episode),
                 watch_id: Some(episode.numeric_id()),
+                resume: 0.0,
             })
             .collect();
         self.play(PlayRequest {
@@ -598,6 +622,24 @@ impl App {
             start,
             live: false,
         });
+    }
+
+    #[cfg_attr(not(target_os = "ios"), allow(dead_code))]
+    /// Position reports from the iOS player (every few seconds and when it closes).
+    pub fn player_progress(self: &Rc<Self>, index: usize, position: f64, duration: f64, closed: bool) {
+        if let Some(request) = self.player.current_request().filter(|r| !r.live) {
+            if let Some(id) = request.items.get(index).and_then(|i| i.watch_id) {
+                self.db.save_resume(id, position, duration);
+                self.db.save_watched(id);
+            }
+        }
+        if closed {
+            self.db.flush();
+            if matches!(*self.route.borrow(), Route::Details(_)) {
+                self.render_header();
+            }
+            self.sync_soon();
+        }
     }
 
     pub fn toggle_fullscreen(&self) {

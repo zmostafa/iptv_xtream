@@ -42,6 +42,10 @@ component InfoLine inherits HorizontalLayout {
 
 export component SettingsPage inherits Rectangle {
     flick := Flickable {
+        property <length> debug-scroll: Store.debug-scroll;
+        changed debug-scroll => {
+            self.content-y = -self.debug-scroll;
+        }
         content-height: content.preferred-height;
         content := VerticalLayout {
             width: flick.width;
@@ -325,6 +329,81 @@ export component SettingsPage inherits Rectangle {
                             text: "Remove licence from this device";
                             clicked => {
                                 Store.pro-deactivate();
+                            }
+                        }
+                    }
+                }
+                Panel {
+                    title: "Sync across devices";
+                    Text {
+                        text: Store.sync-status;
+                        color: Store.sync-failed ? Theme.red.brighter(0.4) : Store.sync-enabled ? Theme.green : Theme.text-dim;
+                        wrap: word-wrap;
+                    }
+                    if Store.sync-can-pick-folder: HorizontalLayout {
+                        spacing: 10px;
+                        Text {
+                            text: Store.sync-folder == "" ? "No folder chosen yet." : "Folder: " + Store.sync-folder;
+                            color: Theme.text-dim;
+                            vertical-alignment: center;
+                            horizontal-stretch: 1;
+                            overflow: elide;
+                        }
+                        PillButton {
+                            icon: Icons.folder;
+                            text: Store.sync-folder == "" ? "Choose folder" : "Change folder";
+                            clicked => {
+                                Store.sync-choose-folder();
+                            }
+                        }
+                    }
+                    if !Store.sync-can-pick-folder && !Store.sync-enabled: SearchField {
+                        placeholder: "Sync folder";
+                        icon: Icons.folder;
+                        text <=> Store.sync-folder;
+                    }
+                    if !Store.sync-can-pick-folder && Store.sync-enabled: Text {
+                        text: "Folder: " + Store.sync-folder;
+                        color: Theme.text-dim;
+                        overflow: elide;
+                    }
+                    if !Store.sync-enabled: HorizontalLayout {
+                        spacing: 10px;
+                        SearchField {
+                            placeholder: "Sync passphrase (the same on every device)";
+                            icon: Icons.lock;
+                            password: true;
+                            horizontal-stretch: 1;
+                            text <=> Store.sync-passphrase;
+                            accepted => {
+                                Store.sync-enable();
+                            }
+                        }
+                        PillButton {
+                            primary: true;
+                            text: Store.pro-active ? "Turn on sync" : "Turn on sync (Pro)";
+                            enabled: Store.sync-passphrase != "" && !Store.sync-busy;
+                            clicked => {
+                                Store.sync-enable();
+                            }
+                        }
+                    }
+                    if Store.sync-enabled: HorizontalLayout {
+                        spacing: 10px;
+                        alignment: start;
+                        PillButton {
+                            primary: true;
+                            icon: Icons.refresh;
+                            text: Store.sync-busy ? "Syncing…" : "Sync now";
+                            enabled: !Store.sync-busy;
+                            clicked => {
+                                Store.sync-now();
+                            }
+                        }
+                        PillButton {
+                            text: "Turn off";
+                            clicked => {
+                                Store.sync-disable();
                             }
                         }
                     }

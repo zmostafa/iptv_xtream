@@ -16,6 +16,10 @@ mod profiles;
 mod runtime;
 mod search;
 mod settings;
+mod sync;
+
+#[cfg(target_os = "ios")]
+pub(crate) use app::with_app;
 
 slint::include_modules!();
 
@@ -63,6 +67,10 @@ fn wire(app: &Rc<App>, ui: &AppWindow) {
     on!(on_parental_lock, |app| app.parental_lock());
     on!(on_parental_remove_pin, |app| app.parental_remove_pin());
     on!(on_parental_save_words, |app| app.parental_save_words());
+    on!(on_sync_enable, |app| app.sync_enable());
+    on!(on_sync_disable, |app| app.sync_disable());
+    on!(on_sync_now, |app| app.sync_now(true));
+    on!(on_sync_choose_folder, |app| app.sync_choose_folder());
     on!(on_pro_activate, |app| app.pro_activate());
     on!(on_pro_deactivate, |app| app.pro_deactivate());
     on!(on_pro_paste_license, |app| app.pro_paste_license());

@@ -144,6 +144,22 @@ export global Store {
     callback parental-remove-pin();
     callback parental-save-words();
 
+    // Debug builds: scrolls Settings (XTREAM_ACTIONS=scroll:<px>).
+    in property <length> debug-scroll;
+
+    // Sync across devices
+    in property <bool> sync-enabled;
+    in property <bool> sync-busy;
+    in property <bool> sync-failed;
+    in property <bool> sync-can-pick-folder;
+    in-out property <string> sync-status;
+    in-out property <string> sync-folder;
+    in-out property <string> sync-passphrase;
+    callback sync-enable();
+    callback sync-disable();
+    callback sync-now();
+    callback sync-choose-folder();
+
     // Xtream Pro
     in property <bool> pro-active;
     in property <bool> pro-licensed;

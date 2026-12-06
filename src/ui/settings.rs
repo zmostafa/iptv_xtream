@@ -98,6 +98,7 @@ impl App {
         self.refresh_profiles();
         self.show_parental();
         self.show_pro();
+        self.show_sync();
     }
 
     pub fn refresh_addon_rows(&self) {

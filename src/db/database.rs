@@ -49,6 +49,37 @@ const GLOBAL_PREFIXES: &[&str] = &[
     "auto_download",
 ];
 
+/// Per-profile keys that "continue watching" sync carries between devices.
+const SYNC_PREFIXES: &[&str] = &["favorite_", "watched_", "recently_watched_", "resume_"];
+/// Tree recording when each synced key last changed (big-endian unix milliseconds).
+const JOURNAL: &str = "sync_journal";
+
+fn is_synced(key: &str) -> bool {
+    SYNC_PREFIXES.iter().any(|prefix| key.starts_with(prefix))
+}
+
+fn now_ms() -> u64 {
+    SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .map(|d| d.as_millis() as u64)
+        .unwrap_or(0)
+}
+
+/// One synced key: its stored bytes (`None` once deleted) and when it last changed.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct SyncEntry {
+    pub key: String,
+    pub value: Option<Vec<u8>>,
+    pub changed: u64,
+}
+
+/// Where playback stopped, for resuming (here or on another device).
+#[derive(Clone, Copy, Debug, PartialEq, Serialize, Deserialize)]
+pub struct Resume {
+    pub position: f64,
+    pub duration: f64,
+}
+
 fn is_global(key: &str) -> bool {
     GLOBAL_PREFIXES.iter().any(|prefix| key.starts_with(prefix))
 }
@@ -205,6 +236,95 @@ impl Database {
         if let Err(err) = self.t(key).insert(key, serialized) {
             log::error!("[DB] Failed to save {key}: {err}");
         }
+        self.touch(key);
+    }
+
+    /// Records that a synced key changed now.
+    fn touch(&self, key: &str) {
+        if is_synced(key) {
+            if let Ok(journal) = self.active().open_tree(JOURNAL) {
+                let _ = journal.insert(key, &now_ms().to_be_bytes());
+            }
+        }
+    }
+
+    /// Every synced key with its value and change time. Keys written before the journal existed
+    /// count as changed at time 1, so any real change elsewhere wins over them.
+    pub fn sync_snapshot(&self) -> Vec<SyncEntry> {
+        let active = self.active();
+        let journal = active.open_tree(JOURNAL).ok();
+        let changed = |key: &[u8]| {
+            journal
+                .as_ref()
+                .and_then(|j| j.get(key).ok().flatten())
+                .and_then(|v| <[u8; 8]>::try_from(v.as_ref()).ok())
+                .map_or(1, u64::from_be_bytes)
+        };
+        let mut entries: HashMap<String, SyncEntry> = HashMap::new();
+        for prefix in SYNC_PREFIXES {
+            for (key, value) in active.scan_prefix(prefix).flatten() {
+                if let Ok(name) = String::from_utf8(key.to_vec()) {
+                    let entry = SyncEntry {
+                        changed: changed(&key),
+                        key: name.clone(),
+                        value: Some(value.to_vec()),
+                    };
+                    entries.insert(name, entry);
+                }
+            }
+        }
+        if let Some(journal) = &journal {
+            for (key, at) in journal.iter().flatten() {
+                let Ok(name) = String::from_utf8(key.to_vec()) else { continue };
+                if !entries.contains_key(&name) {
+                    let changed = <[u8; 8]>::try_from(at.as_ref()).map_or(1, u64::from_be_bytes);
+                    entries.insert(name.clone(), SyncEntry { key: name, value: None, changed });
+                }
+            }
+        }
+        let mut entries: Vec<SyncEntry> = entries.into_values().collect();
+        entries.sort_by(|a, b| a.key.cmp(&b.key));
+        entries
+    }
+
+    /// Applies entries that changed on another device, keeping their change times.
+    pub fn apply_sync(&self, entries: &[SyncEntry]) {
+        let active = self.active();
+        let journal = active.open_tree(JOURNAL).ok();
+        for entry in entries.iter().filter(|e| is_synced(&e.key)) {
+            let result = match &entry.value {
+                Some(value) => active.insert(entry.key.as_bytes(), value.as_slice()).map(|_| ()),
+                None => active.remove(entry.key.as_bytes()).map(|_| ()),
+            };
+            if let Err(err) = result {
+                log::error!("[DB] Failed to apply synced {}: {err}", entry.key);
+            }
+            if let Some(journal) = &journal {
+                let _ = journal.insert(entry.key.as_bytes(), &entry.changed.to_be_bytes());
+            }
+        }
+        self.flush();
+    }
+
+    // Resume positions ------------------------------------------------------------------
+
+    /// Saves where `id` stopped; near the start or the end there's nothing to resume.
+    pub fn save_resume(&self, id: u32, position: f64, duration: f64) {
+        let key = format!("resume_{id}");
+        if !(duration > 0.0 && position.is_finite()) {
+            return;
+        }
+        if position < 30.0 || position > duration - 60.0 || position > duration * 0.95 {
+            if self.get::<Resume>(&key).is_some() {
+                self.remove(&key);
+            }
+            return;
+        }
+        self.save(&key, &Resume { position, duration });
+    }
+
+    pub fn resume(&self, id: u32) -> Option<Resume> {
+        self.get(&format!("resume_{id}"))
     }
 
     pub fn get<T: DeserializeOwned>(&self, key: &str) -> Option<T> {
@@ -220,6 +340,7 @@ impl Database {
         if let Err(err) = self.t(key).insert(key, serialized) {
             log::error!("[DB] Failed to save {key}: {err}");
         }
+        self.touch(key);
     }
 
     fn get_bin<T: DeserializeOwned>(&self, key: &str) -> Option<T> {
@@ -251,11 +372,18 @@ impl Database {
     fn remove_prefix(&self, prefix: &str) {
         let tree = self.t(prefix);
         let mut batch = sled::Batch::default();
+        let mut removed = Vec::new();
         for key in tree.scan_prefix(prefix).keys().flatten() {
+            removed.push(key.clone());
             batch.remove(key);
         }
         if let Err(err) = tree.apply_batch(batch) {
             log::error!("[DB] Failed to clear {prefix}: {err}");
+        }
+        for key in removed {
+            if let Ok(key) = std::str::from_utf8(&key) {
+                self.touch(key);
+            }
         }
     }
 
@@ -282,6 +410,7 @@ impl Database {
         if let Err(err) = self.t(key).remove(key) {
             log::error!("[DB] Failed to remove {key}: {err}");
         }
+        self.touch(key);
     }
 
     /// Raw entries whose key starts with one of `prefixes` (for backups).
@@ -304,6 +433,9 @@ impl Database {
             if let Err(err) = tree.apply_batch(batch) {
                 log::error!("[DB] Failed to restore entries: {err}");
             }
+        }
+        for (key, _) in entries {
+            self.touch(key);
         }
         self.flush();
     }
@@ -648,6 +780,7 @@ impl Database {
         let tree = self.active();
         if tree.contains_key(&key).unwrap_or(false) {
             let _ = tree.remove(&key);
+            self.touch(&key);
             false
         } else {
             self.put_bin(

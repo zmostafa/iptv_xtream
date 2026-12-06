@@ -7,6 +7,7 @@
 
 pub mod backup;
 pub mod license;
+pub mod sync;
 
 use crate::db::Database;
 pub use license::{License, LicenseError};
@@ -24,6 +25,8 @@ pub enum Feature {
     TvGuide,
     /// PIN that hides adult and chosen categories.
     ParentalLock,
+    /// Favourites, history and resume points shared between devices.
+    Sync,
 }
 
 impl Feature {
@@ -33,6 +36,7 @@ impl Feature {
             Feature::Profiles => "Profiles",
             Feature::TvGuide => "TV guide and catch-up",
             Feature::ParentalLock => "Parental lock",
+            Feature::Sync => "Sync across devices",
         }
     }
 }

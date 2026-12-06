@@ -436,7 +436,11 @@ impl App {
                 self.db.is_favorite(FavoriteKind::Movie, movie.stream_id as i64),
                 true,
                 true,
-                if self.db.get_download_path(movie.stream_id).is_some() { "Play offline" } else { "Play" }.to_string(),
+                match self.db.resume(movie.stream_id) {
+                    Some(resume) => format!("Resume from {}", crate::player::format_time(resume.position)),
+                    None if self.db.get_download_path(movie.stream_id).is_some() => "Play offline".to_string(),
+                    None => "Play".to_string(),
+                },
                 true,
                 has_stream_addons("movie"),
             ),

@@ -50,6 +50,10 @@ impl App {
             self.toast("Content is updating. Switch profiles when it's done.", true);
             return;
         }
+        if self.sync.running() {
+            self.toast("Syncing with your other devices. Try again in a moment.", true);
+            return;
+        }
         if self.downloads.running() > 0 {
             self.toast("Downloads are running. Wait for them to finish, or cancel them, before switching profiles.", true);
             return;

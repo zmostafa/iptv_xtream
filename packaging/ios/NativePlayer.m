@@ -6,6 +6,11 @@
 #import <AVFoundation/AVFoundation.h>
 #import <MobileVLCKit/MobileVLCKit.h>
 #import <UIKit/UIKit.h>
+#import <UniformTypeIdentifiers/UniformTypeIdentifiers.h>
+
+// Implemented in Rust (src/ios.rs).
+extern void xtream_native_progress(long index, double position, double duration, int closed);
+extern void xtream_sync_folder_chosen(const char *name);
 
 static NSString *FormatTime(int milliseconds) {
     int total = MAX(milliseconds, 0) / 1000;
@@ -66,6 +71,7 @@ static XtreamPlayerViewController *gPlayerRef;
     BOOL _scrubbing;
     BOOL _controlsVisible;
     BOOL _started;
+    CFAbsoluteTime _reportedAt;
 }
 
 - (void)loadRequest:(NSDictionary *)request {
@@ -277,6 +283,11 @@ static XtreamPlayerViewController *gPlayerRef;
     VLCMedia *media = [VLCMedia mediaWithURL:url];
     // IPTV servers are slow to start and drop connections; give the buffer some room.
     [media addOptions:@{@"network-caching": @(_live ? 3000 : 1500)}];
+    double resume = [item[@"resume"] doubleValue];
+    if (!_live && resume > 0) {
+        [media addOptions:@{@"start-time": @(resume)}];
+    }
+    _reportedAt = CFAbsoluteTimeGetCurrent();
     _player.media = media;
     [_player play];
     _started = YES;
@@ -286,7 +297,22 @@ static XtreamPlayerViewController *gPlayerRef;
     [self showControls];
 }
 
+// Tells Rust where playback is, so it can resume there later (on any device).
+- (void)reportProgress:(BOOL)closed {
+    _reportedAt = CFAbsoluteTimeGetCurrent();
+    int length = _player.media.length.intValue;
+    int time = _player.time.intValue;
+    if (_live || _items.count == 0 || length <= 0) {
+        if (closed) {
+            xtream_native_progress((long)_index, 0, 0, 1);
+        }
+        return;
+    }
+    xtream_native_progress((long)_index, time / 1000.0, length / 1000.0, closed ? 1 : 0);
+}
+
 - (void)nextItem {
+    [self reportProgress:NO];
     if (_index + 1 < (NSInteger)_items.count) {
         _index += 1;
         [self startCurrentItem];
@@ -294,6 +320,7 @@ static XtreamPlayerViewController *gPlayerRef;
 }
 
 - (void)previousItem {
+    [self reportProgress:NO];
     if (_index > 0) {
         _index -= 1;
         [self startCurrentItem];
@@ -321,6 +348,7 @@ static XtreamPlayerViewController *gPlayerRef;
 }
 
 - (void)closePlayer {
+    [self reportProgress:YES];
     [_ticker invalidate];
     [_hideTimer invalidate];
     _ticker = nil;
@@ -368,6 +396,9 @@ static XtreamPlayerViewController *gPlayerRef;
     }
     if (playing && _spinner.isAnimating && time > 0) {
         [_spinner stopAnimating];
+    }
+    if (playing && CFAbsoluteTimeGetCurrent() - _reportedAt >= 10) {
+        [self reportProgress:NO];
     }
 }
 
@@ -485,6 +516,10 @@ static XtreamPlayerViewController *gPlayerRef;
             [self showControls];
             break;
         case VLCMediaPlayerStateEnded:
+            if (!_live && _items.count > 0) {
+                double length = _player.media.length.intValue / 1000.0;
+                xtream_native_progress((long)_index, length, length, 0);
+            }
             if (_index + 1 < (NSInteger)_items.count) {
                 [self nextItem];
             } else {
@@ -600,4 +635,75 @@ void xtream_native_open_url(const char *url) {
             [UIApplication.sharedApplication openURL:target options:@{} completionHandler:nil];
         }
     });
+}
+
+#pragma mark - Sync folder
+
+// The sync folder lives outside the app's sandbox (iCloud Drive, another Files provider), so the
+// app keeps a bookmark to it and asks for access around each sync.
+static NSString *const kSyncBookmark = @"xtream.syncFolderBookmark";
+static NSURL *gSyncFolder;
+
+@interface XtreamFolderPicker : NSObject <UIDocumentPickerDelegate>
+@end
+
+@implementation XtreamFolderPicker
+- (void)documentPicker:(UIDocumentPickerViewController *)controller didPickDocumentsAtURLs:(NSArray<NSURL *> *)urls {
+    NSURL *url = urls.firstObject;
+    if (!url) {
+        return;
+    }
+    BOOL scoped = [url startAccessingSecurityScopedResource];
+    NSData *bookmark = [url bookmarkDataWithOptions:0 includingResourceValuesForKeys:nil relativeToURL:nil error:nil];
+    if (scoped) {
+        [url stopAccessingSecurityScopedResource];
+    }
+    if (bookmark) {
+        [NSUserDefaults.standardUserDefaults setObject:bookmark forKey:kSyncBookmark];
+        xtream_sync_folder_chosen(url.lastPathComponent.UTF8String);
+    }
+}
+@end
+
+static XtreamFolderPicker *gFolderPicker;
+
+void xtream_sync_pick_folder(void) {
+    dispatch_async(dispatch_get_main_queue(), ^{
+        if (!gFolderPicker) {
+            gFolderPicker = [[XtreamFolderPicker alloc] init];
+        }
+        UIDocumentPickerViewController *picker =
+            [[UIDocumentPickerViewController alloc] initForOpeningContentTypes:@[ UTTypeFolder ]];
+        picker.delegate = gFolderPicker;
+        [TopViewController() presentViewController:picker animated:YES completion:nil];
+    });
+}
+
+// Starts access to the chosen folder and returns its path (malloc'd; free with xtream_native_free),
+// or NULL when no folder was chosen or it can't be reached. Pair with xtream_sync_end.
+char *xtream_sync_begin(void) {
+    NSData *bookmark = [NSUserDefaults.standardUserDefaults dataForKey:kSyncBookmark];
+    if (!bookmark) {
+        return NULL;
+    }
+    BOOL stale = NO;
+    NSURL *url = [NSURL URLByResolvingBookmarkData:bookmark options:0 relativeToURL:nil
+                               bookmarkDataIsStale:&stale error:nil];
+    if (!url) {
+        return NULL;
+    }
+    BOOL scoped = [url startAccessingSecurityScopedResource];
+    if (stale) {
+        NSData *fresh = [url bookmarkDataWithOptions:0 includingResourceValuesForKeys:nil relativeToURL:nil error:nil];
+        if (fresh) {
+            [NSUserDefaults.standardUserDefaults setObject:fresh forKey:kSyncBookmark];
+        }
+    }
+    gSyncFolder = scoped ? url : nil;
+    return strdup(url.path.UTF8String);
+}
+
+void xtream_sync_end(void) {
+    [gSyncFolder stopAccessingSecurityScopedResource];
+    gSyncFolder = nil;
 }

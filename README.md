@@ -195,10 +195,18 @@ clicking through: `XTREAM_OPEN` (`movies`, `series:<category>:<id>`, `search:<te
 
 ### Xtream Pro and licences
 
-Everything above is free. Pro (Settings → Xtream Pro) currently adds encrypted backups: one file
-with the account, addons, favourites and watch history, sealed with a passphrase (Argon2id +
-XChaCha20-Poly1305). Backups go to `~/Documents/Xtream Backups` on desktop and to
-Files › On My iPad › Xtream › Backups on iOS.
+Everything above is free. Pro (Settings → Xtream Pro) adds:
+
+- **Encrypted backups**: one file with the account, addons, favourites and watch history,
+  sealed with a passphrase (Argon2id + XChaCha20-Poly1305). Backups go to
+  `~/Documents/Xtream Backups` on desktop and to Files › On My iPad › Xtream › Backups on iOS.
+- **Profiles**: several provider accounts, each with its own favourites and history.
+- **TV guide and catch-up**: a channel's programmes by day; past ones play from the archive.
+- **Parental lock**: a PIN (stored as an Argon2 hash) that hides adult categories and any
+  categories whose name contains words you choose.
+- **Sync across devices**: favourites, watched marks, history and resume points travel in an
+  encrypted file in a folder all your devices reach (iCloud Drive, Dropbox, a network share).
+  Every device uses the same sync passphrase; the newest change to each item wins.
 
 Licence keys are Ed25519-signed and checked offline against the public key in
 `src/pro/license.rs`. To issue them:

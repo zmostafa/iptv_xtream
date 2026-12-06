@@ -36,6 +36,58 @@ pub unsafe extern "C" fn xtream_ios_main(data_dir: *const c_char) -> i32 {
     }
 }
 
+/// Position reports from the native player (packaging/ios/NativePlayer.m), on the main thread.
+#[no_mangle]
+pub extern "C" fn xtream_native_progress(index: std::os::raw::c_long, position: f64, duration: f64, closed: i32) {
+    let index = usize::try_from(index).unwrap_or(0);
+    let _ = slint::invoke_from_event_loop(move || {
+        crate::ui::with_app(|app| app.player_progress(index, position, duration, closed != 0));
+    });
+}
+
+/// The sync folder picker returned a folder (its display name).
+///
+/// # Safety
+/// `name` must be null or a valid NUL-terminated string that stays alive during the call.
+#[no_mangle]
+pub unsafe extern "C" fn xtream_sync_folder_chosen(name: *const c_char) {
+    if name.is_null() {
+        return;
+    }
+    let name = CStr::from_ptr(name).to_string_lossy().into_owned();
+    let _ = slint::invoke_from_event_loop(move || crate::ui::with_app(|app| app.sync_folder_chosen(name)));
+}
+
+extern "C" {
+    fn xtream_sync_pick_folder();
+    fn xtream_sync_begin() -> *mut c_char;
+    fn xtream_sync_end();
+}
+
+pub fn sync_pick_folder() {
+    // SAFETY: plain call; the picker is presented on the main queue.
+    unsafe { xtream_sync_pick_folder() }
+}
+
+/// Starts access to the chosen sync folder and returns its path; pair with [`sync_folder_end`].
+pub fn sync_folder_begin() -> Option<PathBuf> {
+    // SAFETY: the C side returns a malloc'd, NUL-terminated string (or NULL), which is freed here.
+    unsafe {
+        let raw = xtream_sync_begin();
+        if raw.is_null() {
+            return None;
+        }
+        let path = CStr::from_ptr(raw).to_string_lossy().into_owned();
+        xtream_native_free(raw);
+        Some(PathBuf::from(path))
+    }
+}
+
+pub fn sync_folder_end() {
+    // SAFETY: plain call; stops access started by xtream_sync_begin (no-op otherwise).
+    unsafe { xtream_sync_end() }
+}
+
 extern "C" {
     fn xtream_native_clipboard_text() -> *mut c_char;
     fn xtream_native_free(text: *mut c_char);

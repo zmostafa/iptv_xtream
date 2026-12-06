@@ -17,7 +17,7 @@ pub fn play(request: &PlayRequest) -> Result<(), String> {
     let items: Vec<_> = request
         .items
         .iter()
-        .map(|item| serde_json::json!({ "url": item.url, "title": item.title }))
+        .map(|item| serde_json::json!({ "url": item.url, "title": item.title, "resume": item.resume }))
         .collect();
     let json = serde_json::json!({
         "title": request.title,

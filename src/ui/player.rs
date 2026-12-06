@@ -71,6 +71,9 @@ pub struct Player {
     embedded: Option<Rc<Embedded>>,
     request: RefCell<Option<PlayRequest>>,
     watched_pos: Cell<i64>,
+    /// Synced position to seek to once the item starts (mpv resumes local ones by itself).
+    pending_seek: Cell<Option<f64>>,
+    saved_at: Cell<Option<Instant>>,
     reloads: Cell<u32>,
     reload_at: Cell<Option<Instant>>,
 }
@@ -84,6 +87,8 @@ impl Player {
             embedded: Self::create_embedded(ui, data_dir),
             request: RefCell::new(None),
             watched_pos: Cell::new(-1),
+            pending_seek: Cell::new(None),
+            saved_at: Cell::new(None),
             reloads: Cell::new(0),
             reload_at: Cell::new(None),
         }
@@ -185,6 +190,29 @@ impl Player {
         Some(embedded)
     }
 
+    /// Saves where the embedded player is, before it stops.
+    pub fn save_position(&self, db: &Database) {
+        #[cfg(feature = "embedded-player")]
+        if let Some(embedded) = &self.embedded {
+            if !embedded.active.get() {
+                return;
+            }
+            let status = embedded.player.status();
+            let request = self.request.borrow();
+            if let Some(request) = request.as_ref().filter(|r| !r.live && status.duration > 0.0) {
+                if let Some(id) = request.current_item(status.playlist_pos).and_then(|i| i.watch_id) {
+                    db.save_resume(id, status.position, status.duration);
+                }
+            }
+        }
+        let _ = db;
+    }
+
+    #[cfg_attr(not(target_os = "ios"), allow(dead_code))]
+    pub fn current_request(&self) -> Option<PlayRequest> {
+        self.request.borrow().clone()
+    }
+
     pub fn has_embedded(&self) -> bool {
         #[cfg(feature = "embedded-player")]
         {
@@ -209,6 +237,7 @@ impl Player {
     #[cfg(not(target_os = "ios"))]
     fn play_desktop(&self, ui: &AppWindow, request: PlayRequest, prefer_external: bool) -> Result<Started, String> {
         self.watched_pos.set(-1);
+        self.pending_seek.set(request.items.get(request.start).map(|i| i.resume).filter(|r| *r > 0.0));
         self.reloads.set(0);
         self.reload_at.set(None);
         #[cfg(feature = "embedded-player")]
@@ -232,6 +261,10 @@ impl Player {
     }
 
     pub fn stop(&self) {
+        #[cfg(target_os = "ios")]
+        if self.request.borrow().is_some() {
+            crate::player::native::stop();
+        }
         #[cfg(feature = "embedded-player")]
         if let Some(embedded) = &self.embedded {
             if embedded.active.replace(false) {
@@ -282,6 +315,21 @@ impl Player {
                         }
                         let subtitle = if request.items.len() > 1 { item.title.clone() } else { String::new() };
                         store.set_player_subtitle(subtitle.into());
+                    }
+                }
+                if !request.live && status.has_video && status.duration > 0.0 {
+                    if let Some(position) = self.pending_seek.take() {
+                        if (position - status.position).abs() > 30.0 {
+                            embedded.player.seek_to(position);
+                        }
+                    }
+                    let due = self.saved_at.get().is_none_or(|at| at.elapsed() >= Duration::from_secs(10));
+                    if due || status.finished {
+                        self.saved_at.set(Some(Instant::now()));
+                        if let Some(id) = request.current_item(status.playlist_pos).and_then(|i| i.watch_id) {
+                            let position = if status.finished { status.duration } else { status.position };
+                            db.save_resume(id, position, status.duration);
+                        }
                     }
                 }
                 if request.live && status.finished {

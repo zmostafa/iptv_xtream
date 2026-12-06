@@ -11,7 +11,8 @@
 //! - `XTREAM_ACTIONS=download,open:downloads` runs actions 2.5 s apart: `download`, `sources`,
 //!   `play`, `episode-sources:<i>`, `download-episode:<i>`, `season:<i>`, `play-source:<i>`,
 //!   `open:<view>`, `addon:<manifest url>`, `license:<token file>`, `license-remove`,
-//!   `backup-export:<passphrase>`, `backup-import:<passphrase>`, `profile-add`, `profile:<id>`.
+//!   `backup-export:<passphrase>`, `backup-import:<passphrase>`, `profile-add`, `profile:<id>`,
+//!   `wait`, `back`, `stop`, `sync-folder:<path>`, `sync-enable:<passphrase>`, `sync-now`, `sync-off`.
 
 use super::app::{App, Route, Target};
 use super::{Page, Store};
@@ -105,6 +106,17 @@ fn run_action(app: &Rc<App>, action: &str) {
             }
         }
         "pin-remove" => app.parental_remove_pin(),
+        "wait" => {}
+        "back" => app.back(),
+        "stop" => app.player.stop(),
+        "scroll" => app.ui().global::<Store>().set_debug_scroll(index as f32),
+        "sync-folder" => app.sync_folder_chosen(arg.into()),
+        "sync-enable" => {
+            app.ui().global::<Store>().set_sync_passphrase(arg.into());
+            app.sync_enable();
+        }
+        "sync-now" => app.sync_now(true),
+        "sync-off" => app.sync_disable(),
         "pin-words" => {
             app.ui().global::<Store>().set_parental_words(arg.replace(';', ",").into());
             app.parental_save_words();

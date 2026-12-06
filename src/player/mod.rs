@@ -12,6 +12,8 @@ pub struct PlayItem {
     pub title: String,
     /// Stream/episode id marked as watched once this item starts playing.
     pub watch_id: Option<u32>,
+    /// Seconds to resume from (0 = start), filled in from saved positions before playing.
+    pub resume: f64,
 }
 
 #[derive(Clone, Debug)]
@@ -31,6 +33,7 @@ impl PlayRequest {
                 url: url.into(),
                 title: title.clone(),
                 watch_id,
+                resume: 0.0,
             }],
             title,
             start: 0,

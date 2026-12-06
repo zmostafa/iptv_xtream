@@ -84,13 +84,14 @@ Built:
 
 Next, in order of what people pay for:
 
-1. [ ] **Multiple accounts / profiles** (several providers or family members, each with their
+1. [x] **Multiple accounts / profiles** (several providers or family members, each with their
        own favourites and history)
-2. [ ] **TV guide (EPG) and catch-up**: `xmltv.php` and `get_simple_data_table`, a grid guide,
+2. [x] **TV guide (EPG) and catch-up**: `xmltv.php` and `get_simple_data_table`, a grid guide,
        reminders, archive playback
-3. [ ] **Parental PIN**: lock categories and adult content, with the PIN stored as an Argon2 hash
-4. [ ] **Continue watching across devices**: sync through the encrypted backup format, then
-       through iCloud on Apple devices
+3. [x] **Parental PIN**: lock categories and adult content, with the PIN stored as an Argon2 hash
+4. [x] **Continue watching across devices**: resume points, favourites and history in an
+       encrypted sync file in a shared folder (iCloud Drive, Dropbox…), merged per key by
+       newest change
 5. [ ] **Credentials in the OS keychain** (Keychain on Apple, Secret Service on Linux,
        Keystore on Android) instead of the app database; free for everyone, used in marketing
 6. [ ] **Multi-view**: two to four live channels at once on iPad and desktop
