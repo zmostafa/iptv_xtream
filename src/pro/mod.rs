@@ -27,6 +27,8 @@ pub enum Feature {
     ParentalLock,
     /// Favourites, history and resume points shared between devices.
     Sync,
+    /// Several live channels on screen at once.
+    MultiView,
 }
 
 impl Feature {
@@ -37,6 +39,7 @@ impl Feature {
             Feature::TvGuide => "TV guide and catch-up",
             Feature::ParentalLock => "Parental lock",
             Feature::Sync => "Sync across devices",
+            Feature::MultiView => "Multi-view",
         }
     }
 }

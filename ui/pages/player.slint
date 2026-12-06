@@ -113,6 +113,61 @@ export component PlayerPage inherits Rectangle {
         }
     }
 
+    // Multi-view: the tiles of the picture, laid over the video. Clicking one plays its sound.
+    property <int> tiles: Store.player-multiview-names.length;
+    property <float> mv-aspect: root.tiles == 2 ? 32 / 9 : 16 / 9;
+    property <length> mv-width: min(root.width, root.height * root.mv-aspect);
+    property <length> mv-height: root.mv-width / root.mv-aspect;
+    for name[i] in Store.player-multiview-names: Rectangle {
+        x: (root.width - root.mv-width) / 2 + mod(i, 2) * root.mv-width / 2;
+        y: (root.height - root.mv-height) / 2 + floor(i / 2) * root.mv-height / 2;
+        width: root.mv-width / 2;
+        height: root.tiles == 2 ? root.mv-height : root.mv-height / 2;
+        border-width: i == Store.player-multiview-audio ? 3px : 0;
+        border-color: Theme.accent;
+        TouchArea {
+            mouse-cursor: pointer;
+            moved => {
+                root.poke();
+            }
+            clicked => {
+                Store.player-multiview-select(i);
+                root.poke();
+                focus.focus();
+            }
+            double-clicked => {
+                Store.player-toggle-fullscreen();
+            }
+        }
+        Rectangle {
+            x: 10px;
+            y: parent.height - self.height - 10px;
+            width: label.preferred-width + 20px;
+            height: 26px;
+            border-radius: 13px;
+            background: #000000a0;
+            opacity: root.controls-visible || i == Store.player-multiview-audio ? 1 : 0;
+            animate opacity { duration: 220ms; }
+            label := HorizontalLayout {
+                padding-left: 10px;
+                padding-right: 10px;
+                spacing: 6px;
+                if i == Store.player-multiview-audio: Icon {
+                    y: (parent.height - self.height) / 2;
+                    path: Icons.volume;
+                    size: 14px;
+                    color: white;
+                }
+                Text {
+                    text: name;
+                    color: white;
+                    font-size: 12px;
+                    vertical-alignment: center;
+                }
+            }
+        }
+    }
+
     // Top bar
     Rectangle {
         y: 0;

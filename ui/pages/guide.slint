@@ -55,6 +55,20 @@ export component GuidePage inherits Rectangle {
                             Store.guide-watch-live();
                         }
                     }
+                    PillButton {
+                        icon: Icons.multiview;
+                        text: "Multi-view";
+                        clicked => {
+                            Store.guide-multiview();
+                        }
+                    }
+                    PillButton {
+                        icon: Store.guide-favorite ? Icons.heart : Icons.heart-outline;
+                        text: Store.guide-favorite ? "In My list" : "My list";
+                        clicked => {
+                            Store.guide-toggle-favorite();
+                        }
+                    }
                 }
             }
         }

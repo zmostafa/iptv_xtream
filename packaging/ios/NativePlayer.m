@@ -555,6 +555,203 @@ static XtreamPlayerViewController *gPlayerRef;
 
 @end
 
+#pragma mark - Multi-view
+
+// Two to four live channels at once, each with its own VLC player. Tap a tile for its sound,
+// double-tap to zoom it to the whole screen and back.
+@interface XtreamMultiViewController : UIViewController <VLCMediaPlayerDelegate>
+- (void)loadRequest:(NSDictionary *)request;
+- (void)closePlayer;
+@end
+
+static XtreamMultiViewController *gMultiRef;
+
+@implementation XtreamMultiViewController {
+    NSArray<NSDictionary *> *_items;
+    NSMutableArray<VLCMediaPlayer *> *_players;
+    NSMutableArray<UIView *> *_tiles;
+    NSMutableArray<UIActivityIndicatorView *> *_spinners;
+    NSMutableArray<UILabel *> *_labels;
+    NSInteger _audio;
+    NSInteger _zoomed;
+    UIButton *_closeButton;
+}
+
+- (void)loadRequest:(NSDictionary *)request {
+    NSArray *items = [request[@"items"] isKindOfClass:NSArray.class] ? request[@"items"] : @[];
+    _items = [items subarrayWithRange:NSMakeRange(0, MIN(items.count, (NSUInteger)4))];
+}
+
+- (void)viewDidLoad {
+    [super viewDidLoad];
+    self.view.backgroundColor = UIColor.blackColor;
+    AVAudioSession *session = AVAudioSession.sharedInstance;
+    [session setCategory:AVAudioSessionCategoryPlayback mode:AVAudioSessionModeMoviePlayback options:0 error:nil];
+    [session setActive:YES error:nil];
+
+    _players = [NSMutableArray array];
+    _tiles = [NSMutableArray array];
+    _spinners = [NSMutableArray array];
+    _labels = [NSMutableArray array];
+    _zoomed = -1;
+    for (NSUInteger i = 0; i < _items.count; i++) {
+        UIView *tile = [[UIView alloc] init];
+        tile.backgroundColor = UIColor.blackColor;
+        tile.clipsToBounds = YES;
+        tile.layer.borderColor = [UIColor colorWithRed:0.55 green:0.42 blue:1 alpha:1].CGColor;
+        tile.tag = (NSInteger)i;
+        UIView *video = [[UIView alloc] init];
+        video.autoresizingMask = UIViewAutoresizingFlexibleWidth | UIViewAutoresizingFlexibleHeight;
+        video.userInteractionEnabled = NO;
+        [tile addSubview:video];
+
+        UITapGestureRecognizer *doubleTap = [[UITapGestureRecognizer alloc] initWithTarget:self action:@selector(tileDoubleTapped:)];
+        doubleTap.numberOfTapsRequired = 2;
+        UITapGestureRecognizer *tap = [[UITapGestureRecognizer alloc] initWithTarget:self action:@selector(tileTapped:)];
+        [tap requireGestureRecognizerToFail:doubleTap];
+        [tile addGestureRecognizer:doubleTap];
+        [tile addGestureRecognizer:tap];
+
+        UIActivityIndicatorView *spinner = [[UIActivityIndicatorView alloc] initWithActivityIndicatorStyle:UIActivityIndicatorViewStyleMedium];
+        spinner.color = UIColor.whiteColor;
+        spinner.hidesWhenStopped = YES;
+        [spinner startAnimating];
+        [tile addSubview:spinner];
+
+        UILabel *label = [[UILabel alloc] init];
+        label.textColor = UIColor.whiteColor;
+        label.font = [UIFont systemFontOfSize:12 weight:UIFontWeightSemibold];
+        label.backgroundColor = [UIColor colorWithWhite:0 alpha:0.6];
+        label.layer.cornerRadius = 11;
+        label.clipsToBounds = YES;
+        label.textAlignment = NSTextAlignmentCenter;
+        [tile addSubview:label];
+
+        [self.view addSubview:tile];
+        [_tiles addObject:tile];
+        [_spinners addObject:spinner];
+        [_labels addObject:label];
+
+        VLCMediaPlayer *player = [[VLCMediaPlayer alloc] init];
+        player.delegate = self;
+        player.drawable = video;
+        NSURL *url = [NSURL URLWithString:_items[i][@"url"]];
+        if (url) {
+            VLCMedia *media = [VLCMedia mediaWithURL:url];
+            [media addOptions:@{@"network-caching": @3000}];
+            player.media = media;
+            [player play];
+        }
+        [_players addObject:player];
+    }
+
+    _closeButton = SymbolButton(@"xmark", 18);
+    _closeButton.backgroundColor = [UIColor colorWithWhite:0 alpha:0.55];
+    _closeButton.layer.cornerRadius = 22;
+    [_closeButton addTarget:self action:@selector(closePlayer) forControlEvents:UIControlEventTouchUpInside];
+    [self.view addSubview:_closeButton];
+    [NSLayoutConstraint activateConstraints:@[
+        [_closeButton.leadingAnchor constraintEqualToAnchor:self.view.safeAreaLayoutGuide.leadingAnchor constant:16],
+        [_closeButton.topAnchor constraintEqualToAnchor:self.view.safeAreaLayoutGuide.topAnchor constant:12],
+        [_closeButton.widthAnchor constraintEqualToConstant:44],
+        [_closeButton.heightAnchor constraintEqualToConstant:44],
+    ]];
+    [UIApplication.sharedApplication setIdleTimerDisabled:YES];
+    [self selectAudio:0];
+}
+
+- (void)viewDidLayoutSubviews {
+    [super viewDidLayoutSubviews];
+    CGRect bounds = self.view.bounds;
+    NSUInteger count = _tiles.count;
+    CGFloat w = bounds.size.width / 2;
+    CGFloat h = count <= 2 ? bounds.size.height : bounds.size.height / 2;
+    for (NSUInteger i = 0; i < count; i++) {
+        UIView *tile = _tiles[i];
+        BOOL zoomed = _zoomed == (NSInteger)i;
+        tile.hidden = _zoomed >= 0 && !zoomed;
+        tile.frame = zoomed ? bounds : CGRectMake((i % 2) * w, (i / 2) * h, w, h);
+        tile.subviews.firstObject.frame = tile.bounds;
+        _spinners[i].center = CGPointMake(CGRectGetMidX(tile.bounds), CGRectGetMidY(tile.bounds));
+        UILabel *label = _labels[i];
+        CGSize size = [label sizeThatFits:CGSizeMake(tile.bounds.size.width - 40, 22)];
+        label.frame = CGRectMake(12, tile.bounds.size.height - 34, MIN(size.width + 22, tile.bounds.size.width - 24), 22);
+    }
+    [self.view bringSubviewToFront:_closeButton];
+}
+
+- (void)selectAudio:(NSInteger)index {
+    _audio = index;
+    for (NSUInteger i = 0; i < _players.count; i++) {
+        BOOL active = (NSInteger)i == index;
+        _players[i].audio.muted = !active;
+        _tiles[i].layer.borderWidth = active && _players.count > 1 ? 3 : 0;
+        NSString *title = [_items[i][@"title"] isKindOfClass:NSString.class] ? _items[i][@"title"] : @"";
+        _labels[i].text = active ? [@"🔊 " stringByAppendingString:title] : title;
+    }
+    [self.view setNeedsLayout];
+}
+
+- (void)tileTapped:(UITapGestureRecognizer *)tap {
+    [self selectAudio:tap.view.tag];
+}
+
+- (void)tileDoubleTapped:(UITapGestureRecognizer *)tap {
+    _zoomed = _zoomed == tap.view.tag ? -1 : tap.view.tag;
+    [self selectAudio:tap.view.tag];
+    [UIView animateWithDuration:0.2 animations:^{ [self.view layoutIfNeeded]; }];
+}
+
+- (void)mediaPlayerStateChanged:(NSNotification *)notification {
+    NSUInteger index = [_players indexOfObject:notification.object];
+    if (index == NSNotFound) {
+        return;
+    }
+    VLCMediaPlayer *player = _players[index];
+    if (player.state == VLCMediaPlayerStatePlaying || player.state == VLCMediaPlayerStateError) {
+        [_spinners[index] stopAnimating];
+    }
+    if (player.state == VLCMediaPlayerStateError) {
+        _labels[index].text = @"Could not play this channel";
+        [self.view setNeedsLayout];
+    }
+}
+
+- (void)closePlayer {
+    NSArray<VLCMediaPlayer *> *players = [_players copy];
+    for (VLCMediaPlayer *player in players) {
+        player.delegate = nil;
+    }
+    dispatch_async(dispatch_get_global_queue(QOS_CLASS_USER_INITIATED, 0), ^{
+        for (VLCMediaPlayer *player in players) {
+            [player stop];
+        }
+    });
+    [UIApplication.sharedApplication setIdleTimerDisabled:NO];
+    [self dismissViewControllerAnimated:YES completion:nil];
+}
+
+- (void)viewDidDisappear:(BOOL)animated {
+    [super viewDidDisappear:animated];
+    if (self.isBeingDismissed || self.presentingViewController == nil) {
+        gMultiRef = nil;
+    }
+}
+
+- (BOOL)prefersStatusBarHidden {
+    return YES;
+}
+
+- (BOOL)prefersHomeIndicatorAutoHidden {
+    return YES;
+}
+
+- (UIInterfaceOrientationMask)supportedInterfaceOrientations {
+    return UIInterfaceOrientationMaskLandscape;
+}
+
+@end
+
 #pragma mark - C interface used by Rust
 
 static UIViewController *TopViewController(void) {
@@ -580,28 +777,53 @@ static UIViewController *TopViewController(void) {
     return top;
 }
 
+// One full-screen player at a time: switching between single and multi-view closes the other
+// first, and presents once its dismissal has finished.
+static void PresentRequest(NSDictionary *request) {
+    BOOL multi = [request[@"multiview"] boolValue];
+    if (multi ? (gPlayerRef || gMultiRef) : gMultiRef != nil) {
+        [gPlayerRef closePlayer];
+        [gMultiRef closePlayer];
+        gPlayerRef = nil;
+        gMultiRef = nil;
+        dispatch_after(dispatch_time(DISPATCH_TIME_NOW, (int64_t)(0.6 * NSEC_PER_SEC)), dispatch_get_main_queue(), ^{
+            PresentRequest(request);
+        });
+        return;
+    }
+    if (multi) {
+        XtreamMultiViewController *multiView = [[XtreamMultiViewController alloc] init];
+        multiView.modalPresentationStyle = UIModalPresentationFullScreen;
+        [multiView loadRequest:request];
+        gMultiRef = multiView;
+        [TopViewController() presentViewController:multiView animated:YES completion:nil];
+        return;
+    }
+    if (gPlayerRef) {
+        [gPlayerRef loadRequest:request];
+        return;
+    }
+    XtreamPlayerViewController *player = [[XtreamPlayerViewController alloc] init];
+    player.modalPresentationStyle = UIModalPresentationFullScreen;
+    [player loadRequest:request];
+    gPlayerRef = player;
+    [TopViewController() presentViewController:player animated:YES completion:nil];
+}
+
 void xtream_native_play(const char *request_json) {
     NSData *data = [NSData dataWithBytes:request_json length:strlen(request_json)];
     dispatch_async(dispatch_get_main_queue(), ^{
         NSDictionary *request = [NSJSONSerialization JSONObjectWithData:data options:0 error:nil];
-        if (![request isKindOfClass:NSDictionary.class]) {
-            return;
+        if ([request isKindOfClass:NSDictionary.class]) {
+            PresentRequest(request);
         }
-        if (gPlayerRef) {
-            [gPlayerRef loadRequest:request];
-            return;
-        }
-        XtreamPlayerViewController *player = [[XtreamPlayerViewController alloc] init];
-        player.modalPresentationStyle = UIModalPresentationFullScreen;
-        [player loadRequest:request];
-        gPlayerRef = player;
-        [TopViewController() presentViewController:player animated:YES completion:nil];
     });
 }
 
 void xtream_native_stop(void) {
     dispatch_async(dispatch_get_main_queue(), ^{
         [gPlayerRef closePlayer];
+        [gMultiRef closePlayer];
     });
 }
 

@@ -17,6 +17,7 @@ mod runtime;
 mod search;
 mod settings;
 mod sync;
+mod multiview;
 
 #[cfg(target_os = "ios")]
 pub(crate) use app::with_app;
@@ -68,6 +69,10 @@ fn wire(app: &Rc<App>, ui: &AppWindow) {
     on!(on_parental_remove_pin, |app| app.parental_remove_pin());
     on!(on_parental_save_words, |app| app.parental_save_words());
     on!(on_sync_enable, |app| app.sync_enable());
+    on!(on_guide_toggle_favorite, |app| app.guide_toggle_favorite());
+    on!(on_guide_multiview, |app| app.guide_multiview());
+    on!(on_play_multiview, |app| app.play_multiview(None));
+    on!(on_player_multiview_select, |app, index| app.multiview_select(index.max(0) as usize));
     on!(on_sync_disable, |app| app.sync_disable());
     on!(on_sync_now, |app| app.sync_now(true));
     on!(on_sync_choose_folder, |app| app.sync_choose_folder());

@@ -1,7 +1,8 @@
 import { ListView } from "std-widgets.slint";
 import { Theme, Icons } from "../theme.slint";
 import { Store } from "../store.slint";
-import { PosterCard, SearchField, Icon } from "../widgets.slint";
+import { PosterCard, SearchField, Icon, PillButton } from "../widgets.slint";
+import { Page } from "../types.slint";
 
 component CategoryList inherits Rectangle {
     background: Theme.surface;
@@ -128,6 +129,13 @@ export component BrowsePage inherits Rectangle {
                         text: Store.grid-count + " titles";
                         color: Theme.text-faint;
                         font-size: 12px;
+                    }
+                }
+                if Store.page == Page.live: PillButton {
+                    icon: Icons.multiview;
+                    text: Theme.compact ? "" : "Multi-view";
+                    clicked => {
+                        Store.play-multiview();
                     }
                 }
                 SearchField {

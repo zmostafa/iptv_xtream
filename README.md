@@ -211,6 +211,8 @@ Everything above is free. Pro (Settings → Xtream Pro) adds:
 - **Sync across devices**: favourites, watched marks, history and resume points travel in an
   encrypted file in a folder all your devices reach (iCloud Drive, Dropbox, a network share).
   Every device uses the same sync passphrase; the newest change to each item wins.
+- **Multi-view**: two to four favourite channels side by side (up to the number of connections
+  your provider allows). Tap a tile for its sound; on iPad, double-tap to zoom it.
 
 Licence keys are Ed25519-signed and checked offline against the public key in
 `src/pro/license.rs`. To issue them:

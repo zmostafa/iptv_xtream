@@ -196,6 +196,21 @@ impl EmbeddedPlayer {
 
     pub fn play(&self, request: &PlayRequest) {
         self.live.store(request.live, Ordering::Relaxed);
+        // Both options outlive the file they were set for, so every play sets them afresh.
+        let _ = self.mpv.command("change-list", &["external-files", "clr", ""]);
+        if request.multiview && request.items.len() > 1 {
+            let tiles = request.items.len().min(super::MULTIVIEW_MAX);
+            for item in &request.items[1..tiles] {
+                let _ = self.mpv.command("change-list", &["external-files", "append", &item.url]);
+            }
+            let _ = self.mpv.set_property("lavfi-complex", super::multiview_graph(tiles, 0));
+            if let Err(err) = self.mpv.command("loadfile", &[&request.items[0].url, "replace"]) {
+                log::error!("[PLAYER] loadfile failed for multi-view: {err}");
+            }
+            let _ = self.mpv.set_property("pause", false);
+            return;
+        }
+        let _ = self.mpv.set_property("lavfi-complex", "");
         for (i, item) in request.items.iter().enumerate() {
             let mode = if i == 0 { "replace" } else { "append" };
             if let Err(err) = self.mpv.command("loadfile", &[&item.url, mode]) {
@@ -221,6 +236,11 @@ impl EmbeddedPlayer {
         }
         let _ = self.mpv.command("stop", &[]);
         let _ = self.mpv.command("playlist-clear", &[]);
+    }
+
+    /// Multi-view: plays the sound of tile `audio`.
+    pub fn set_multiview_audio(&self, tiles: usize, audio: usize) {
+        let _ = self.mpv.set_property("lavfi-complex", super::multiview_graph(tiles, audio));
     }
 
     pub fn toggle_pause(&self) {

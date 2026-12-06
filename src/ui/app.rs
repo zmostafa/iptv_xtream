@@ -543,7 +543,10 @@ impl App {
         store.set_player_duration(0.0);
         store.set_player_position_text("".into());
         store.set_player_duration_text("".into());
-        store.set_player_has_next(request.items.len() > 1);
+        store.set_player_has_next(request.items.len() > 1 && !request.multiview);
+        if !request.multiview {
+            store.set_player_multiview_names(Default::default());
+        }
         store.set_player_has_previous(false);
         if let Some(id) = request.current_item(request.start as i64).and_then(|i| i.watch_id) {
             self.db.save_watched(id);
@@ -584,6 +587,7 @@ impl App {
                     .collect(),
                 start,
                 live: true,
+                multiview: false,
             },
             None => PlayRequest::single(&stream.name, api.live_url(stream), None, true),
         };
@@ -621,6 +625,7 @@ impl App {
             items,
             start,
             live: false,
+            multiview: false,
         });
     }
 

@@ -208,6 +208,14 @@ impl Player {
         let _ = db;
     }
 
+    pub fn set_multiview_audio(&self, tiles: usize, audio: usize) {
+        #[cfg(feature = "embedded-player")]
+        if let Some(embedded) = &self.embedded {
+            embedded.player.set_multiview_audio(tiles, audio);
+        }
+        let _ = (tiles, audio);
+    }
+
     #[cfg_attr(not(target_os = "ios"), allow(dead_code))]
     pub fn current_request(&self) -> Option<PlayRequest> {
         self.request.borrow().clone()
@@ -253,6 +261,9 @@ impl Player {
                 ui.window().request_redraw();
                 return Ok(Started::Embedded);
             }
+        }
+        if request.multiview {
+            return Err("Multi-view needs the built-in player.".into());
         }
         let _ = (ui, prefer_external);
         self.external.borrow_mut().play(&request)?;

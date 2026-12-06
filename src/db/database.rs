@@ -326,10 +326,12 @@ impl Database {
         if position < 30.0 || position > duration - 60.0 || position > duration * 0.95 {
             if self.get::<Resume>(&key).is_some() {
                 self.remove(&key);
+                self.persist();
             }
             return;
         }
         self.save(&key, &Resume { position, duration });
+        self.persist();
     }
 
     pub fn resume(&self, id: u32) -> Option<Resume> {
@@ -342,6 +344,14 @@ impl Database {
             .ok()
             .flatten()
             .and_then(|v| serde_json::from_slice(&v).ok())
+    }
+
+    /// Writes the active profile to disk now. For the user's own changes (favourites, watched
+    /// marks, resume points): iOS can kill the app at any moment without a shutdown.
+    fn persist(&self) {
+        if let Err(err) = self.active().flush() {
+            log::error!("[DB] Flush failed: {err}");
+        }
     }
 
     fn put_bin<T: Serialize>(&self, key: &str, value: &T) {
@@ -691,7 +701,11 @@ impl Database {
     }
 
     pub fn save_watched(&self, stream_id: u32) {
-        self.save(&format!("watched_{stream_id}"), &true);
+        let key = format!("watched_{stream_id}");
+        if self.get::<bool>(&key) != Some(true) {
+            self.save(&key, &true);
+            self.persist();
+        }
     }
 
     pub fn is_watched(&self, stream_id: u32) -> bool {
@@ -709,6 +723,7 @@ impl Database {
                 watched_at: now_secs(),
             },
         );
+        self.persist();
     }
 
     /// Most recent first. Entries written before timestamps existed sort last.
@@ -751,6 +766,7 @@ impl Database {
                 watched_at: now_secs(),
             },
         );
+        self.persist();
     }
 
     pub fn get_recently_watched_series(&self) -> Vec<SeriesInfo> {
@@ -803,7 +819,7 @@ impl Database {
     pub fn toggle_favorite(&self, kind: FavoriteKind, category_id: &str, id: i64) -> bool {
         let key = Self::favorite_key(kind, id);
         let tree = self.active();
-        if tree.contains_key(&key).unwrap_or(false) {
+        let favorite = if tree.contains_key(&key).unwrap_or(false) {
             let _ = tree.remove(&key);
             self.touch(&key);
             false
@@ -817,7 +833,9 @@ impl Database {
                 },
             );
             true
-        }
+        };
+        self.persist();
+        favorite
     }
 
     pub fn favorites(&self, kind: FavoriteKind) -> Vec<Favorite> {

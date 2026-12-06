@@ -109,6 +109,9 @@ fn run_action(app: &Rc<App>, action: &str) {
         "wait" => {}
         "back" => app.back(),
         "stop" => app.player.stop(),
+        "multiview" => app.play_multiview(None),
+        "multiview-audio" => app.multiview_select(index),
+        "guide-favorite" => app.guide_toggle_favorite(),
         "scroll" => app.ui().global::<Store>().set_debug_scroll(index as f32),
         "sync-folder" => app.sync_folder_chosen(arg.into()),
         "sync-enable" => {

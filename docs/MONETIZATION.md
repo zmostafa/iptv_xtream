@@ -94,7 +94,8 @@ Next, in order of what people pay for:
        newest change
 5. [x] **Credentials in the OS keychain** on macOS and iOS instead of the app database; free
        for everyone, used in marketing. Still to do: Secret Service on Linux, Keystore on Android
-6. [ ] **Multi-view**: two to four live channels at once on iPad and desktop
+6. [x] **Multi-view**: two to four favourite live channels at once on iPad and desktop
+       (limited to the account's connections; tap a tile for its sound)
 7. [ ] **Themes and layout options** (accent colours, poster size, list or grid)
 8. [ ] **Scheduled downloads** (next episodes of followed series, overnight, Wi-Fi only)
 9. [ ] **Recording live channels** to the downloads folder

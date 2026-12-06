@@ -23,6 +23,30 @@ pub struct PlayRequest {
     pub start: usize,
     /// Live streams have no duration, seeking or resume position.
     pub live: bool,
+    /// Live channels shown side by side (2 to 4 items) instead of one after another.
+    pub multiview: bool,
+}
+
+/// Most channels shown at once in multi-view.
+pub const MULTIVIEW_MAX: usize = 4;
+
+/// The mpv filter graph that tiles `tiles` videos (the file plus external files) into one
+/// picture, with the sound of tile `audio`. Two tiles sit side by side, three or four in a 2×2
+/// grid. Each step is its own labelled chain: mpv's option parser doesn't accept commas here.
+pub fn multiview_graph(tiles: usize, audio: usize) -> String {
+    let tiles = tiles.clamp(2, MULTIVIEW_MAX);
+    let mut graph = String::new();
+    for i in 1..=tiles {
+        graph += &format!(
+            "[vid{i}]scale=960:540:force_original_aspect_ratio=decrease[s{i}];\
+             [s{i}]pad=960:540:-1:-1[p{i}];[p{i}]setsar=1[v{i}];"
+        );
+    }
+    let layout = ["0_0", "960_0", "0_540", "960_540"][..tiles].join("|");
+    let inputs: String = (1..=tiles).map(|i| format!("[v{i}]")).collect();
+    graph += &format!("{inputs}xstack=inputs={tiles}:layout={layout}:fill=black[vo];");
+    graph += &format!("[aid{}]anull[ao]", audio.min(tiles - 1) + 1);
+    graph
 }
 
 impl PlayRequest {
@@ -38,6 +62,7 @@ impl PlayRequest {
             title,
             start: 0,
             live,
+            multiview: false,
         }
     }
 
@@ -68,5 +93,21 @@ pub fn format_time(seconds: f64) -> String {
         format!("{h}:{m:02}:{s:02}")
     } else {
         format!("{m:02}:{s:02}")
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn multiview_graphs() {
+        let two = multiview_graph(2, 1);
+        assert!(two.contains("[v1][v2]xstack=inputs=2:layout=0_0|960_0:fill=black[vo]"));
+        assert!(two.ends_with("[aid2]anull[ao]"));
+        assert!(!two.contains(','));
+        let four = multiview_graph(9, 7);
+        assert!(four.contains("inputs=4:layout=0_0|960_0|0_540|960_540"));
+        assert!(four.ends_with("[aid4]anull[ao]"));
     }
 }

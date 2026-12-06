@@ -23,6 +23,7 @@ pub fn play(request: &PlayRequest) -> Result<(), String> {
         "title": request.title,
         "live": request.live,
         "start": request.start,
+        "multiview": request.multiview,
         "items": items,
     })
     .to_string();

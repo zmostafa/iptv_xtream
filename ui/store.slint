@@ -74,6 +74,10 @@ export global Store {
     in property <int> guide-scroll-index;
     in property <bool> guide-loading;
     in property <string> guide-note;
+    in property <bool> guide-favorite;
+    callback guide-toggle-favorite();
+    callback guide-multiview();
+    callback play-multiview();
     callback guide-watch-live();
     callback guide-select-day(int);
     callback guide-play(int);
@@ -198,6 +202,10 @@ export global Store {
     in property <string> player-position-text;
     in property <string> player-duration-text;
     in property <string> player-error;
+    // Multi-view: one name per tile (empty when off), and the tile whose sound plays.
+    in property <[string]> player-multiview-names;
+    in property <int> player-multiview-audio;
+    callback player-multiview-select(int);
     callback player-toggle-pause();
     callback player-seek(float);
     callback player-seek-relative(float);

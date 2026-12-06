@@ -56,6 +56,7 @@ impl App {
         let ui = self.ui();
         let store = ui.global::<Store>();
         store.set_guide_title(stream.name.clone().into());
+        store.set_guide_favorite(self.db.is_favorite(crate::db::FavoriteKind::Live, stream.stream_id as i64));
         store.set_guide_logo(Default::default());
         if let Some(url) = stream.logo() {
             let weak = self.ui.clone();
@@ -188,6 +189,22 @@ impl App {
             }
         }
         self.render_guide();
+    }
+
+    pub fn guide_toggle_favorite(&self) {
+        let stream = self.guide.borrow().as_ref().map(|g| g.stream.clone());
+        if let Some(stream) = stream {
+            let category = stream.category_id.clone().unwrap_or_default();
+            let favorite = self
+                .db
+                .toggle_favorite(crate::db::FavoriteKind::Live, &category, stream.stream_id as i64);
+            self.ui().global::<Store>().set_guide_favorite(favorite);
+        }
+    }
+
+    pub fn guide_multiview(self: &Rc<Self>) {
+        let stream = self.guide.borrow().as_ref().map(|g| g.stream.clone());
+        self.play_multiview(stream);
     }
 
     pub fn guide_watch_live(self: &Rc<Self>) {
