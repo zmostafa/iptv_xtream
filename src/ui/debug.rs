@@ -96,6 +96,19 @@ fn run_action(app: &Rc<App>, action: &str) {
         "license-remove" => app.pro_deactivate(),
         "profile-add" => app.add_profile(),
         "guide-play" => app.guide_play(index),
+        "pin-set" | "pin-unlock" => {
+            app.ui().global::<Store>().set_parental_pin_input(arg.into());
+            if name == "pin-set" {
+                app.parental_set_pin();
+            } else {
+                app.parental_unlock();
+            }
+        }
+        "pin-remove" => app.parental_remove_pin(),
+        "pin-words" => {
+            app.ui().global::<Store>().set_parental_words(arg.replace(';', ",").into());
+            app.parental_save_words();
+        }
         "profile" => app.switch_profile(index as u32),
         "profile-remove" => app.remove_profile(index as u32),
         "backup-export" | "backup-import" => {

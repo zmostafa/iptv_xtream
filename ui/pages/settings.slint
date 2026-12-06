@@ -142,6 +142,93 @@ export component SettingsPage inherits Rectangle {
                     }
                 }
                 Panel {
+                    title: "Parental lock";
+                    Text {
+                        text: Store.parental-status;
+                        color: Store.parental-has-pin && !Store.parental-unlocked ? Theme.green : Theme.text-dim;
+                        wrap: word-wrap;
+                    }
+                    if !Store.parental-has-pin || !Store.parental-unlocked: HorizontalLayout {
+                        spacing: 10px;
+                        SearchField {
+                            placeholder: Store.parental-has-pin ? "PIN" : "New PIN (4 to 8 digits)";
+                            icon: Icons.lock;
+                            password: true;
+                            horizontal-stretch: 1;
+                            text <=> Store.parental-pin-input;
+                            accepted => {
+                                if Store.parental-has-pin {
+                                    Store.parental-unlock();
+                                } else {
+                                    Store.parental-set-pin();
+                                }
+                            }
+                        }
+                        PillButton {
+                            primary: true;
+                            text: Store.parental-has-pin ? "Unlock" : Store.pro-active ? "Set PIN" : "Set PIN (Pro)";
+                            enabled: Store.parental-pin-input != "";
+                            clicked => {
+                                if Store.parental-has-pin {
+                                    Store.parental-unlock();
+                                } else {
+                                    Store.parental-set-pin();
+                                }
+                            }
+                        }
+                    }
+                    if Store.parental-error != "": Text {
+                        text: Store.parental-error;
+                        color: Theme.red.brighter(0.4);
+                        wrap: word-wrap;
+                    }
+                    if !Store.parental-has-pin || Store.parental-unlocked: VerticalLayout {
+                        spacing: 10px;
+                        Text {
+                            text: "Adult categories are always hidden. Also hide categories whose name contains (comma separated):";
+                            color: Theme.text-dim;
+                            wrap: word-wrap;
+                        }
+                        HorizontalLayout {
+                            spacing: 10px;
+                            SearchField {
+                                placeholder: "e.g. horror, news";
+                                icon: Icons.settings;
+                                horizontal-stretch: 1;
+                                text <=> Store.parental-words;
+                                accepted => {
+                                    Store.parental-save-words();
+                                }
+                            }
+                            PillButton {
+                                text: "Save";
+                                clicked => {
+                                    Store.parental-save-words();
+                                }
+                            }
+                        }
+                    }
+                    if Store.parental-has-pin && Store.parental-unlocked: HorizontalLayout {
+                        spacing: 10px;
+                        alignment: start;
+                        PillButton {
+                            primary: true;
+                            icon: Icons.lock;
+                            text: "Lock now";
+                            clicked => {
+                                Store.parental-lock();
+                            }
+                        }
+                        PillButton {
+                            icon: Icons.delete;
+                            text: "Remove PIN";
+                            clicked => {
+                                Store.parental-remove-pin();
+                            }
+                        }
+                    }
+                }
+                Panel {
                     title: "Xtream Pro";
                     accent: Theme.warm-gradient;
                     Text {

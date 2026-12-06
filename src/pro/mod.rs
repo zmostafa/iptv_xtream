@@ -22,6 +22,8 @@ pub enum Feature {
     Profiles,
     /// TV guide per channel and catch-up playback.
     TvGuide,
+    /// PIN that hides adult and chosen categories.
+    ParentalLock,
 }
 
 impl Feature {
@@ -30,6 +32,7 @@ impl Feature {
             Feature::EncryptedBackup => "Encrypted backup",
             Feature::Profiles => "Profiles",
             Feature::TvGuide => "TV guide and catch-up",
+            Feature::ParentalLock => "Parental lock",
         }
     }
 }

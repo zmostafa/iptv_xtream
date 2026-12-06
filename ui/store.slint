@@ -131,6 +131,19 @@ export global Store {
     callback add-profile();
     callback remove-profile(int);
 
+    // Parental lock
+    in property <bool> parental-has-pin;
+    in property <bool> parental-unlocked;
+    in property <string> parental-status;
+    in property <string> parental-error;
+    in-out property <string> parental-pin-input;
+    in-out property <string> parental-words;
+    callback parental-set-pin();
+    callback parental-unlock();
+    callback parental-lock();
+    callback parental-remove-pin();
+    callback parental-save-words();
+
     // Xtream Pro
     in property <bool> pro-active;
     in property <bool> pro-licensed;

@@ -63,6 +63,7 @@ pub struct App {
     pub use_external: Cell<bool>,
     pub pro: RefCell<crate::pro::Entitlements>,
     pub refreshing: Cell<bool>,
+    pub parental: super::parental::ParentalState,
     toast_timer: slint::Timer,
     status_timer: slint::Timer,
 }
@@ -153,6 +154,7 @@ impl App {
             content_version: Cell::new(1),
             fetched: RefCell::new(HashSet::new()),
             refreshing: Cell::new(false),
+            parental: Default::default(),
             toast_timer: slint::Timer::default(),
             status_timer: slint::Timer::default(),
             db,
@@ -166,6 +168,7 @@ impl App {
     }
 
     pub fn start(self: &Rc<Self>) {
+        self.apply_parental_filter();
         let ui = self.ui();
         let store = ui.global::<Store>();
         let creds = self.db.credentials();
@@ -477,6 +480,7 @@ impl App {
     }
 
     pub fn content_changed(self: &Rc<Self>) {
+        self.apply_parental_filter();
         self.content_version.set(self.content_version.get() + 1);
         *self.search.borrow_mut() = SearchState::default();
         *self.discover.borrow_mut() = DiscoverCache::default();

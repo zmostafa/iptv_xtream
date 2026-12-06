@@ -96,6 +96,7 @@ impl App {
         store.set_content_summary(summary.into());
         self.refresh_addon_rows();
         self.refresh_profiles();
+        self.show_parental();
         self.show_pro();
     }
 

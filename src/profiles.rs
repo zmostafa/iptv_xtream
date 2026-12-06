@@ -79,6 +79,7 @@ pub fn add(db: &Database, name: &str) -> u32 {
         name: name.trim().to_string(),
     });
     db.save(PROFILES_KEY, &profiles);
+    db.flush();
     id
 }
 
@@ -87,6 +88,7 @@ pub fn rename(db: &Database, id: u32, name: &str) {
     if let Some(profile) = profiles.iter_mut().find(|p| p.id == id) {
         profile.name = name.trim().to_string();
         db.save(PROFILES_KEY, &profiles);
+        db.flush();
     }
 }
 
@@ -100,6 +102,7 @@ pub fn remove(db: &Database, id: u32) -> Result<(), String> {
     }
     let profiles: Vec<Profile> = list(db).into_iter().filter(|p| p.id != id).collect();
     db.save(PROFILES_KEY, &profiles);
+    db.flush();
     let dir = dir(id);
     if db.close(&dir) && dir.exists() {
         std::fs::remove_dir_all(&dir).map_err(|e| format!("Could not delete {}: {e}", dir.display()))?;

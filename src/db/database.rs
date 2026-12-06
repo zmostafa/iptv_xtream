@@ -6,7 +6,7 @@ use crate::models::{
 use serde::de::DeserializeOwned;
 use serde::{Deserialize, Serialize};
 use sled::Db;
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex, RwLock};
 use std::time::{SystemTime, UNIX_EPOCH};
@@ -60,8 +60,31 @@ pub struct Database {
     inner: Arc<Inner>,
 }
 
+/// Categories hidden by the parental lock (by category id), and whether items the panel marks
+/// as adult are hidden too.
+#[derive(Clone, Debug, Default)]
+pub struct ContentFilter {
+    pub live: HashSet<String>,
+    pub movies: HashSet<String>,
+    pub series: HashSet<String>,
+    pub adult_items: bool,
+}
+
+impl ContentFilter {
+    fn live_ok(&self, s: &LiveStream) -> bool {
+        !(self.adult_items && s.is_adult == 1) && !s.category_id.as_ref().is_some_and(|c| self.live.contains(c))
+    }
+    fn movie_ok(&self, m: &Movie) -> bool {
+        !(self.adult_items && m.is_adult == 1) && !self.movies.contains(&m.category_id)
+    }
+    fn series_ok(&self, s: &SeriesInfo) -> bool {
+        !s.category_id.as_ref().is_some_and(|c| self.series.contains(c))
+    }
+}
+
 #[derive(Debug)]
 struct Inner {
+    filter: RwLock<Option<Arc<ContentFilter>>>,
     home: Db,
     home_path: PathBuf,
     active: RwLock<(PathBuf, Db)>,
@@ -82,6 +105,7 @@ impl Database {
         let db = sled::open(path).expect("Failed to open database");
         let database = Database {
             inner: Arc::new(Inner {
+                filter: RwLock::new(None),
                 home: db.clone(),
                 home_path: path.to_path_buf(),
                 active: RwLock::new((path.to_path_buf(), db.clone())),
@@ -119,6 +143,33 @@ impl Database {
         }
         self.inner.open.lock().unwrap_or_else(|e| e.into_inner()).remove(path);
         true
+    }
+
+    /// Hides locked content from every list (`None` shows everything).
+    pub fn set_filter(&self, filter: Option<ContentFilter>) {
+        *self.inner.filter.write().unwrap_or_else(|e| e.into_inner()) = filter.map(Arc::new);
+    }
+
+    fn filter(&self) -> Option<Arc<ContentFilter>> {
+        self.inner.filter.read().unwrap_or_else(|e| e.into_inner()).clone()
+    }
+
+    fn visible_categories(&self, key: &str, hidden: impl Fn(&ContentFilter) -> &HashSet<String>) -> Vec<Category> {
+        let mut categories: Vec<Category> = self.get_bin(key).unwrap_or_default();
+        if let Some(filter) = self.filter() {
+            let hidden = hidden(&filter);
+            categories.retain(|c| !hidden.contains(&c.category_id));
+        }
+        categories
+    }
+
+    /// Every category, ignoring the parental lock: (live, movies, series).
+    pub fn all_categories(&self) -> (Vec<Category>, Vec<Category>, Vec<Category>) {
+        (
+            self.get_bin("live_categories").unwrap_or_default(),
+            self.get_bin("movies_categories").unwrap_or_default(),
+            self.get_bin("series_categories").unwrap_or_default(),
+        )
     }
 
     pub fn active_path(&self) -> PathBuf {
@@ -304,7 +355,7 @@ impl Database {
     }
 
     pub fn get_live_categories(&self) -> Vec<Category> {
-        self.get_bin("live_categories").unwrap_or_default()
+        self.visible_categories("live_categories", |f| &f.live)
     }
 
     pub fn save_movies_categories(&self, categories: &[Category]) {
@@ -312,7 +363,7 @@ impl Database {
     }
 
     pub fn get_movies_categories(&self) -> Vec<Category> {
-        self.get_bin("movies_categories").unwrap_or_default()
+        self.visible_categories("movies_categories", |f| &f.movies)
     }
 
     pub fn save_series_categories(&self, categories: &[Category]) {
@@ -320,7 +371,7 @@ impl Database {
     }
 
     pub fn get_series_categories(&self) -> Vec<Category> {
-        self.get_bin("series_categories").unwrap_or_default()
+        self.visible_categories("series_categories", |f| &f.series)
     }
 
     // Streams ---------------------------------------------------------------------------
@@ -337,12 +388,16 @@ impl Database {
 
     pub fn get_live_streams(&self, category_id: &str) -> Vec<LiveStream> {
         let mut streams: Vec<LiveStream> = self.scan_bin(&format!("live_stream_{category_id}_"));
+        if let Some(filter) = self.filter() {
+            streams.retain(|s| filter.live_ok(s));
+        }
         streams.sort_by_key(|s| s.num);
         streams
     }
 
     pub fn get_live_stream(&self, category_id: &str, stream_id: u32) -> Option<LiveStream> {
-        self.get_bin(&format!("live_stream_{category_id}_{stream_id}"))
+        let stream: LiveStream = self.get_bin(&format!("live_stream_{category_id}_{stream_id}"))?;
+        self.filter().is_none_or(|f| f.live_ok(&stream)).then_some(stream)
     }
 
     pub fn replace_movies(&self, movies: Vec<Movie>) {
@@ -357,16 +412,24 @@ impl Database {
     /// Movies of a category, newest first.
     pub fn get_movies_streams(&self, category_id: &str) -> Vec<Movie> {
         let mut movies: Vec<Movie> = self.scan_bin(&format!("movie_{category_id}_"));
+        if let Some(filter) = self.filter() {
+            movies.retain(|m| filter.movie_ok(m));
+        }
         movies.sort_by(|a, b| b.added.cmp(&a.added));
         movies
     }
 
     pub fn get_all_movies(&self) -> Vec<Movie> {
-        self.scan_bin("movie_")
+        let mut movies: Vec<Movie> = self.scan_bin("movie_");
+        if let Some(filter) = self.filter() {
+            movies.retain(|m| filter.movie_ok(m));
+        }
+        movies
     }
 
     pub fn get_individual_movie(&self, category_id: &str, stream_id: u32) -> Option<Movie> {
-        self.get_bin(&format!("movie_{category_id}_{stream_id}"))
+        let movie: Movie = self.get_bin(&format!("movie_{category_id}_{stream_id}"))?;
+        self.filter().is_none_or(|f| f.movie_ok(&movie)).then_some(movie)
     }
 
     pub fn replace_series(&self, series: Vec<SeriesInfo>) {
@@ -382,16 +445,24 @@ impl Database {
     /// Series of a category, most recently updated first.
     pub fn get_series_list(&self, category_id: &str) -> Vec<SeriesInfo> {
         let mut series: Vec<SeriesInfo> = self.scan_bin(&format!("serie_{category_id}_"));
+        if let Some(filter) = self.filter() {
+            series.retain(|s| filter.series_ok(s));
+        }
         series.sort_by(|a, b| b.last_modified.cmp(&a.last_modified));
         series
     }
 
     pub fn get_all_series(&self) -> Vec<SeriesInfo> {
-        self.scan_bin("serie_")
+        let mut series: Vec<SeriesInfo> = self.scan_bin("serie_");
+        if let Some(filter) = self.filter() {
+            series.retain(|s| filter.series_ok(s));
+        }
+        series
     }
 
     pub fn get_serie_info_for_serie(&self, category_id: &str, serie_id: i64) -> Option<SeriesInfo> {
-        self.get_bin(&format!("serie_{category_id}_{serie_id}"))
+        let series: SeriesInfo = self.get_bin(&format!("serie_{category_id}_{serie_id}"))?;
+        self.filter().is_none_or(|f| f.series_ok(&series)).then_some(series)
     }
 
     // Details (cached `get_series_info` / `get_vod_info`) --------------------------------
