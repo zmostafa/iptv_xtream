@@ -56,7 +56,7 @@ impl Feature {
 #[derive(Debug, Clone, Default)]
 pub struct Entitlements {
     license: Option<License>,
-    /// Debug builds: `XTREAM_PRO=1` unlocks Pro for testing.
+    /// Builds with the `full` feature, or debug builds run with `XTREAM_PRO=1`.
     dev_unlock: bool,
 }
 
@@ -73,7 +73,8 @@ impl Entitlements {
             });
         Entitlements {
             license,
-            dev_unlock: cfg!(debug_assertions) && std::env::var("XTREAM_PRO").is_ok_and(|v| v == "1"),
+            dev_unlock: cfg!(feature = "full")
+                || cfg!(debug_assertions) && std::env::var("XTREAM_PRO").is_ok_and(|v| v == "1"),
         }
     }
 

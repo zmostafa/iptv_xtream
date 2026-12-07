@@ -13,7 +13,10 @@ name = "xtream"
 path = "src/main.rs"
 
 [features]
-default = ["embedded-player"]
+default = ["embedded-player", "full"]
+# Every Pro feature without a licence (personal builds). Store builds leave it out:
+# `--no-default-features --features embedded-player`.
+full = []
 # Play inside the app window through libmpv. Without it, streams open in an external `mpv` process.
 embedded-player = ["dep:libmpv2", "dep:glow"]
 

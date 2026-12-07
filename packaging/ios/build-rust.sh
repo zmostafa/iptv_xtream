@@ -17,5 +17,10 @@ fi
 cd "$ROOT"
 # The static library is linked by the app. Only the library is built (not the desktop binary).
 # $PROJECT_TEMP_DIR/rust/<target>/<profile>/libxtream.a is where project.yml looks for it.
-"$CARGO" rustc --lib --crate-type staticlib --target "$TARGET" --no-default-features \
+# Personal builds include every Pro feature; XTREAM_STORE_BUILD=1 builds the licensed version.
+FEATURES="--features full"
+if [ "${XTREAM_STORE_BUILD:-0}" = "1" ]; then
+    FEATURES=""
+fi
+"$CARGO" rustc --lib --crate-type staticlib --target "$TARGET" --no-default-features $FEATURES \
     $PROFILE_FLAG --target-dir "$PROJECT_TEMP_DIR/rust"

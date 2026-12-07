@@ -105,6 +105,8 @@ Next, in order of what people pay for:
 
 Store work:
 
+- [ ] Store builds without the `full` feature (personal builds have every Pro feature):
+      desktop `--no-default-features --features embedded-player`, iOS `XTREAM_STORE_BUILD=1`
 - [ ] StoreKit 2 purchase source on iOS (product IDs `pro.lifetime`, `pro.yearly`), restore
       purchases; hide licence entry in App Store builds (a `store` Cargo feature)
 - [ ] Play Billing purchase source on Android

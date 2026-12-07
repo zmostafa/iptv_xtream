@@ -31,9 +31,10 @@ impl App {
                     .unwrap_or_else(|| ", lifetime".into());
                 format!("Pro is active. Licensed to {}{until}.", license.name)
             }
+            (None, true) if cfg!(feature = "full") => "This build includes every Pro feature.".into(),
             (None, true) => "Pro is unlocked for testing (XTREAM_PRO=1, debug build).".into(),
-            (None, false) => "You're on the free version. A Pro licence unlocks encrypted backups, with more \
-                              features on the way."
+            (None, false) => "You're on the free version. A Pro licence unlocks profiles, the TV guide, \
+                              sync, multi-view, recording and more."
                 .into(),
         };
         let ui = self.ui();
