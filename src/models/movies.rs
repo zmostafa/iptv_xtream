@@ -106,6 +106,11 @@ impl MovieInfo {
         first(&self.plot, &self.description)
     }
 
+    /// Both description fields; panels sometimes put a different language in each.
+    pub fn plots(&self) -> impl Iterator<Item = &str> {
+        [self.plot.as_str(), self.description.as_str()].into_iter().filter_map(display::present)
+    }
+
     pub fn cast(&self) -> Option<&str> {
         first(&self.cast, &self.actors)
     }

@@ -38,6 +38,26 @@ pub struct DetailsState {
     season_index: usize,
     episodes: Vec<EpisodeEntry>,
     episodes_model: Option<Rc<VecModel<EpisodeRow>>>,
+    /// From Arabic Wikipedia, when the provider has no Arabic description.
+    arabic_plot: Option<String>,
+}
+
+/// The provider's descriptions of the title (panels may fill several fields, in different languages).
+fn provider_plots(state: &DetailsState) -> Vec<String> {
+    let mut plots: Vec<String> = Vec::new();
+    match &state.target {
+        Target::Movie(_) => {
+            if let Some(details) = &state.movie {
+                plots.extend(details.info.plots().map(str::to_owned));
+            }
+        }
+        Target::Series(series) => {
+            plots.extend(series.plot().map(str::to_owned));
+            plots.extend(state.series.as_ref().and_then(|s| s.info.plot()).map(str::to_owned));
+        }
+        Target::Stremio(_) => {}
+    }
+    plots
 }
 
 pub enum SourceEntry {
@@ -155,6 +175,7 @@ impl App {
                 season_index: 0,
                 episodes: Vec::new(),
                 episodes_model: None,
+                arabic_plot: None,
             });
         }
         match &target {
@@ -278,6 +299,7 @@ impl App {
                 state.meta = cached;
             }
             self.load_people();
+            self.load_arabic_plot();
             self.render_header();
             self.render_episodes();
             return;
@@ -298,6 +320,7 @@ impl App {
                     state.meta = meta;
                 }
                 app.load_people();
+                app.load_arabic_plot();
                 app.render_header();
                 app.render_episodes();
             },
@@ -346,6 +369,7 @@ impl App {
                 }
             }
             app.load_people();
+            app.load_arabic_plot();
             app.render_header();
             app.render_episodes();
         });
@@ -382,6 +406,43 @@ impl App {
                 set(&app, people);
                 app.render_header();
             }
+        });
+    }
+
+    /// Arabic Wikipedia's description, unless the provider already has an Arabic one.
+    fn load_arabic_plot(self: &Rc<Self>) {
+        let (imdb, key) = {
+            let details = self.details.borrow();
+            let Some(state) = details.as_ref() else {
+                return;
+            };
+            if state.arabic_plot.is_some() || provider_plots(state).iter().any(|p| display::is_arabic(p)) {
+                return;
+            }
+            let Some(imdb) = state.meta.as_ref().and_then(imdb_id).or_else(|| match &state.target {
+                Target::Stremio(p) if p.id.starts_with("tt") => Some(p.id.clone()),
+                _ => None,
+            }) else {
+                return;
+            };
+            (imdb, target_key(&state.target))
+        };
+        if let Some(cached) = self.metadata.cached_arabic_summary(&imdb) {
+            if let Some(state) = self.details.borrow_mut().as_mut() {
+                state.arabic_plot = cached;
+            }
+            return;
+        }
+        let metadata = self.metadata.clone();
+        let app = self.clone();
+        runtime::spawn(async move { metadata.arabic_summary(&imdb).await }, move |text| {
+            if !app.details_is(&key) || text.is_none() {
+                return;
+            }
+            if let Some(state) = app.details.borrow_mut().as_mut() {
+                state.arabic_plot = text;
+            }
+            app.render_header();
         });
     }
 
@@ -475,6 +536,13 @@ impl App {
                     Some(preview.kind.clone()),
                 ),
             };
+
+        // Arabic first: the provider's, then Arabic Wikipedia's, then whatever there is.
+        let plot = provider_plots(state)
+            .into_iter()
+            .find(|p| display::is_arabic(p))
+            .or_else(|| state.arabic_plot.clone())
+            .or(plot);
 
         let meta_line = [year, duration]
             .into_iter()

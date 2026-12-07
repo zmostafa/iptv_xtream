@@ -41,6 +41,12 @@ struct Cached {
 }
 
 #[derive(Serialize, Deserialize)]
+struct CachedText {
+    text: Option<String>,
+    fetched_at: u64,
+}
+
+#[derive(Serialize, Deserialize)]
 struct CachedPeople {
     people: Vec<Person>,
     fetched_at: u64,
@@ -189,6 +195,59 @@ impl Metadata {
             },
         );
         people
+    }
+
+    fn arabic_key(imdb_id: &str) -> String {
+        format!("ar_summary_{imdb_id}")
+    }
+
+    /// The Arabic summary found earlier for `imdb_id` (`Some(None)`: none, rechecked after a week).
+    pub fn cached_arabic_summary(&self, imdb_id: &str) -> Option<Option<String>> {
+        let cached: CachedText = self.db.get(&Self::arabic_key(imdb_id))?;
+        if cached.text.is_none() && now_secs().saturating_sub(cached.fetched_at) > MISS_TTL_SECS {
+            return None;
+        }
+        Some(cached.text)
+    }
+
+    /// The opening of the title's Arabic Wikipedia article (found through Wikidata), which
+    /// describes the story; cached per title.
+    pub async fn arabic_summary(&self, imdb_id: &str) -> Option<String> {
+        if let Some(cached) = self.cached_arabic_summary(imdb_id) {
+            return cached;
+        }
+        if !imdb_id.starts_with("tt") || !imdb_id[2..].chars().all(|c| c.is_ascii_digit()) {
+            return None;
+        }
+        let query = format!(
+            "SELECT ?article WHERE {{ ?item wdt:P345 \"{imdb_id}\". \
+             ?article schema:about ?item; schema:isPartOf <https://ar.wikipedia.org/>. }} LIMIT 1"
+        );
+        let url = format!("https://query.wikidata.org/sparql?format=json&query={}", encode(&query));
+        let response: serde_json::Value = self.get(&url).await?;
+        let article = response["results"]["bindings"][0]["article"]["value"].as_str().map(str::to_owned);
+        let text = match article.as_deref().and_then(|a| a.strip_prefix("https://ar.wikipedia.org/wiki/")) {
+            Some(title) => {
+                #[derive(Deserialize)]
+                struct Summary {
+                    #[serde(default)]
+                    extract: String,
+                }
+                let url = format!("https://ar.wikipedia.org/api/rest_v1/page/summary/{title}");
+                // A failed request isn't cached, so it is tried again next time.
+                let summary: Summary = self.get(&url).await?;
+                display::present(&summary.extract).map(str::to_owned)
+            }
+            None => None,
+        };
+        self.db.save(
+            &Self::arabic_key(imdb_id),
+            &CachedText {
+                text: text.clone(),
+                fetched_at: now_secs(),
+            },
+        );
+        text
     }
 
     async fn get<T: DeserializeOwned>(&self, url: &str) -> Option<T> {
@@ -571,6 +630,19 @@ mod tests {
         assert_eq!(people[0].other_names, vec!["ليوناردو دي كابريو".to_string()]);
         assert_eq!(people[0].photo, "https://commons.wikimedia.org/wiki/Special:FilePath/Leo.jpg?width=240");
         assert_eq!(people[1].name, "Tom Hardy");
+    }
+
+    /// Hits Wikidata and Wikipedia: `cargo test arabic_summary_live -- --ignored`.
+    #[test]
+    #[ignore]
+    fn arabic_summary_live() {
+        let dir = std::env::temp_dir().join(format!("xtream_meta_live_{}", std::process::id()));
+        let metadata = Metadata::new(Database::new(&dir));
+        let runtime = tokio::runtime::Runtime::new().unwrap();
+        let text = runtime.block_on(metadata.arabic_summary("tt1375666")).expect("summary");
+        assert!(display::is_arabic(&text), "{text}");
+        let people = runtime.block_on(metadata.people("tt1375666"));
+        assert!(people.iter().any(|p| p.name == "Leonardo DiCaprio" && !p.photo.is_empty()));
     }
 
     #[test]

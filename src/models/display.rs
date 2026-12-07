@@ -63,9 +63,29 @@ pub fn duration(text: &str, seconds: u64) -> Option<String> {
     }
 }
 
+/// True when most letters in `text` are Arabic script.
+pub fn is_arabic(text: &str) -> bool {
+    let (mut arabic, mut other) = (0usize, 0usize);
+    for c in text.chars().filter(|c| c.is_alphabetic()) {
+        if matches!(c, '\u{0600}'..='\u{06FF}' | '\u{0750}'..='\u{077F}' | '\u{08A0}'..='\u{08FF}' | '\u{FB50}'..='\u{FDFF}' | '\u{FE70}'..='\u{FEFF}') {
+            arabic += 1;
+        } else {
+            other += 1;
+        }
+    }
+    arabic > other
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn arabic_detection() {
+        assert!(is_arabic("مغامرات مجموعة من الأصدقاء في New York"));
+        assert!(!is_arabic("A thief who steals corporate secrets"));
+        assert!(!is_arabic(""));
+    }
 
     #[test]
     fn placeholders_are_missing() {
