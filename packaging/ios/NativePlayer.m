@@ -393,8 +393,29 @@ static XtreamPlayerViewController *gPlayerRef;
         a.timingFunction = [CAMediaTimingFunction functionWithName:kCAMediaTimingFunctionEaseInEaseOut];
         return a;
     };
-    [_logoView.layer addAnimation:pulse(1, 0.4, 0.8) forKey:@"flash"];
-    [_loadingTitle.layer addAnimation:pulse(1, 0.4, 0.8) forKey:@"flash"];
+    // The title and logo breathe: scale 1 to 1.05, opacity 0.75 to 1, a soft glow at the peak.
+    for (CALayer *layer in @[_logoView.layer, _loadingTitle.layer]) {
+        CABasicAnimation *scale = [CABasicAnimation animationWithKeyPath:@"transform.scale"];
+        scale.fromValue = @1.0;
+        scale.toValue = @1.05;
+        CABasicAnimation *opacity = [CABasicAnimation animationWithKeyPath:@"opacity"];
+        opacity.fromValue = @0.75;
+        opacity.toValue = @1.0;
+        CABasicAnimation *glow = [CABasicAnimation animationWithKeyPath:@"shadowOpacity"];
+        glow.fromValue = @0.0;
+        glow.toValue = @0.8;
+        CAAnimationGroup *breathe = [CAAnimationGroup animation];
+        breathe.animations = @[scale, opacity, glow];
+        breathe.duration = 2.5;
+        breathe.autoreverses = YES;
+        breathe.repeatCount = HUGE_VALF;
+        breathe.timingFunction = [CAMediaTimingFunction functionWithName:kCAMediaTimingFunctionEaseInEaseOut];
+        layer.shadowColor = UIColor.whiteColor.CGColor;
+        layer.shadowRadius = 12;
+        layer.shadowOffset = CGSizeZero;
+        layer.shadowOpacity = 0;
+        [layer addAnimation:breathe forKey:@"breathe"];
+    }
     [_loaderDot.layer addAnimation:pulse(1, 0.55, 0.7) forKey:@"flash"];
 
     CABasicAnimation *grow = [CABasicAnimation animationWithKeyPath:@"transform.scale"];
@@ -414,6 +435,8 @@ static XtreamPlayerViewController *gPlayerRef;
 - (void)stopLoaderAnimations {
     [_logoView.layer removeAllAnimations];
     [_loadingTitle.layer removeAllAnimations];
+    _logoView.layer.shadowOpacity = 0;
+    _loadingTitle.layer.shadowOpacity = 0;
     [_loaderDot.layer removeAllAnimations];
     [_loaderRing.layer removeAllAnimations];
 }
