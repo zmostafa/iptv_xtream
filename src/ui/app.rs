@@ -439,6 +439,8 @@ impl App {
                     }
                     if !app.has_content() {
                         app.refresh_content();
+                    } else if app.content_is_stale() {
+                        app.refresh_content_quietly();
                     }
                 }
                 Err(err) if silent => {
@@ -463,11 +465,32 @@ impl App {
         self.show_route(Route::Page(Page::Login));
     }
 
+    /// Downloads the channel, movie and series lists, showing progress and the result.
     pub fn refresh_content(self: &Rc<Self>) {
+        self.start_refresh(true);
+    }
+
+    /// Downloads the lists without a progress indicator or toasts; a failure is only logged.
+    pub fn refresh_content_quietly(self: &Rc<Self>) {
+        self.start_refresh(false);
+    }
+
+    /// True when the lists were never downloaded or are more than a day old.
+    pub fn content_is_stale(&self) -> bool {
+        const DAY_SECS: u64 = 24 * 3600;
+        match self.db.last_refresh() {
+            Some(at) => super::pro::now_secs().saturating_sub(at) > DAY_SECS,
+            None => true,
+        }
+    }
+
+    fn start_refresh(self: &Rc<Self>, announce: bool) {
         if self.refreshing.replace(true) {
             return;
         }
-        self.set_busy(Some("Updating content…"));
+        if announce {
+            self.set_busy(Some("Updating content…"));
+        }
         let api = self.api.borrow().clone();
         let db = self.db.clone();
         let app = self.clone();
@@ -475,19 +498,24 @@ impl App {
             async move { crate::sync::refresh_content(&api, &db).await },
             move |result| {
                 app.refreshing.set(false);
-                app.set_busy(None);
+                if announce {
+                    app.set_busy(None);
+                }
                 match result {
                     Ok(summary) => {
                         app.content_changed();
-                        app.toast(
-                            format!(
-                                "Updated: {} channels, {} movies, {} series",
-                                summary.live, summary.movies, summary.series
-                            ),
-                            false,
-                        );
+                        if announce {
+                            app.toast(
+                                format!(
+                                    "Updated: {} channels, {} movies, {} series",
+                                    summary.live, summary.movies, summary.series
+                                ),
+                                false,
+                            );
+                        }
                     }
-                    Err(err) => app.toast(format!("Update failed: {err}"), true),
+                    Err(err) if announce => app.toast(format!("Update failed: {err}"), true),
+                    Err(err) => log::warn!("[SYNC] Quiet content update failed: {err}"),
                 }
             },
         );
