@@ -535,21 +535,21 @@ static XtreamPlayerViewController *gPlayerRef;
         _elapsedLabel.text = FormatTime(time);
         _remainingLabel.text = [@"-" stringByAppendingString:FormatTime(length - time)];
     }
-    // Playing for real once the position moves. VLC can report "playing" or keep a time while it
-    // still buffers, so the buffering state or a position stuck for a few ticks also counts.
-    BOOL buffering = _player.state == VLCMediaPlayerStateBuffering;
+    // Playing for real once the position moves; a position stuck for a few ticks means buffering.
+    // VLC's states can't tell: it reports "playing" while it buffers, and "buffering" again and
+    // again while it plays.
     BOOL moving = playing && time > 0 && time != _lastTime;
     if (moving) {
         _stalledTicks = 0;
     } else if (playing) {
         _stalledTicks++;
     }
-    if (moving && !buffering) {
+    if (moving) {
         if (!_loaded || _loadingVisible) {
             [self markLoaded];
             [self hideLoading];
         }
-    } else if (playing && _loaded && (buffering || _stalledTicks >= 3)) {
+    } else if (playing && _loaded && _stalledTicks >= 3) {
         [self showLoading];
     } else if (!playing && _loaded && _loadingVisible) {
         [self hideLoading];
@@ -664,7 +664,8 @@ static XtreamPlayerViewController *gPlayerRef;
     switch (_player.state) {
         case VLCMediaPlayerStateOpening:
         case VLCMediaPlayerStateBuffering:
-            if (!_player.isPlaying) {
+            // Once the video is going, stalls are judged by the position (see tick).
+            if (!_loaded) {
                 [self showLoading];
             }
             break;
