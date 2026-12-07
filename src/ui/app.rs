@@ -118,6 +118,7 @@ impl App {
     pub fn new(ui: &AppWindow) -> Rc<App> {
         let db = Database::new(&paths::database_dir());
         crate::profiles::open_saved(&db);
+        crate::db::remove_legacy_image_cache(paths::legacy_image_cache_dir());
         super::images::init(ImageCache::new(&paths::image_cache_dir()), crate::api::http_client());
         let api = Xtream::new(db.credentials());
         super::images::set_panel(api.clone());

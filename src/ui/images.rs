@@ -1,12 +1,14 @@
 //! Posters, backdrops and logos for the UI.
 //!
-//! Images load on demand (models ask for them when a row is shown), come from the sled cache
-//! or the network, and are decoded off the UI thread at about the displayed size. Decoded
-//! images are kept in a memory cache bounded by size, least recently used first out.
+//! Images load on demand (models ask for them when a row is shown), come from the disk cache
+//! or the network, and are decoded off the UI thread at about the displayed size. Downloads are
+//! cached already resized, so the disk cache holds what the UI shows rather than originals.
+//! Decoded images are kept in a memory cache bounded by size, least recently used first out.
 
 use super::runtime;
 use crate::api::{fetch_image, Xtream};
 use crate::db::ImageCache;
+use image::ImageEncoder;
 use slint::{Image, Rgba8Pixel, SharedPixelBuffer};
 use std::cell::RefCell;
 use std::collections::{HashMap, HashSet};
@@ -19,6 +21,8 @@ pub enum ImageSize {
     Logo,
     Thumb,
     Backdrop,
+    /// Cast photos.
+    Face,
 }
 
 impl ImageSize {
@@ -28,6 +32,7 @@ impl ImageSize {
             ImageSize::Logo => 256,
             ImageSize::Thumb => 480,
             ImageSize::Backdrop => 1600,
+            ImageSize::Face => 200,
         }
     }
 }
@@ -136,24 +141,29 @@ fn load(url: String, size: ImageSize, key: String) {
     let client = loader.client.clone();
     let downloads = loader.downloads.clone();
     let panel = PANEL.read().unwrap().clone().filter(|api| api.is_panel_url(&url));
+    let key_for_disk = key.clone();
     runtime::spawn(
         async move {
-            let bytes = match cache.load_image(&url) {
-                Some(bytes) => bytes,
-                None => {
-                    let _permit = downloads.acquire().await;
-                    let fetched = match &panel {
-                        Some(api) => api.fetch_panel_image(&url).await,
-                        None => fetch_image(&client, &url).await,
-                    };
-                    let bytes = fetched.map_err(|e| e.to_string())?;
-                    cache.save_image(&url, &bytes);
-                    bytes
+            if let Some(bytes) = cache.load_image(&key_for_disk) {
+                if let Ok(Ok(buffer)) = tokio::task::spawn_blocking(move || decode(&bytes, size.max_side())).await {
+                    return Ok(buffer);
                 }
-            };
-            tokio::task::spawn_blocking(move || decode(&bytes, size.max_side()))
-                .await
+            }
+            let bytes = {
+                let _permit = downloads.acquire().await;
+                match &panel {
+                    Some(api) => api.fetch_panel_image(&url).await,
+                    None => fetch_image(&client, &url).await,
+                }
                 .map_err(|e| e.to_string())?
+            };
+            tokio::task::spawn_blocking(move || {
+                let (buffer, stored) = shrink(&bytes, size.max_side())?;
+                cache.save_image(&key_for_disk, stored.as_deref().unwrap_or(&bytes));
+                Ok(buffer)
+            })
+            .await
+            .map_err(|e| e.to_string())?
         },
         move |result: Result<SharedPixelBuffer<Rgba8Pixel>, String>| deliver(key, result),
     );
@@ -161,13 +171,51 @@ fn load(url: String, size: ImageSize, key: String) {
 
 fn decode(bytes: &[u8], max_side: u32) -> Result<SharedPixelBuffer<Rgba8Pixel>, String> {
     let image = image::load_from_memory(bytes).map_err(|e| e.to_string())?;
-    let image = if image.width().max(image.height()) > max_side {
+    Ok(to_buffer(fit(image, max_side)))
+}
+
+fn fit(image: image::DynamicImage, max_side: u32) -> image::DynamicImage {
+    if image.width().max(image.height()) > max_side {
         image.thumbnail(max_side, max_side)
     } else {
         image
-    };
+    }
+}
+
+fn to_buffer(image: image::DynamicImage) -> SharedPixelBuffer<Rgba8Pixel> {
     let rgba = image.to_rgba8();
-    Ok(SharedPixelBuffer::clone_from_slice(rgba.as_raw(), rgba.width(), rgba.height()))
+    SharedPixelBuffer::clone_from_slice(rgba.as_raw(), rgba.width(), rgba.height())
+}
+
+/// Decodes a download for display and, when it was larger than shown, re-encodes the resized
+/// image for the disk cache (`None`: store the original, it is already small).
+fn shrink(bytes: &[u8], max_side: u32) -> Result<(SharedPixelBuffer<Rgba8Pixel>, Option<Vec<u8>>), String> {
+    let image = image::load_from_memory(bytes).map_err(|e| e.to_string())?;
+    if image.width().max(image.height()) <= max_side {
+        return Ok((to_buffer(image), None));
+    }
+    let image = fit(image, max_side);
+    let rgba = image.to_rgba8();
+    let mut encoded = Vec::new();
+    let transparent = rgba.pixels().any(|p| p.0[3] < 255);
+    let written = if transparent {
+        image::codecs::png::PngEncoder::new(&mut encoded).write_image(
+            rgba.as_raw(),
+            rgba.width(),
+            rgba.height(),
+            image::ExtendedColorType::Rgba8,
+        )
+    } else {
+        let rgb = image::DynamicImage::ImageRgba8(rgba.clone()).to_rgb8();
+        image::codecs::jpeg::JpegEncoder::new_with_quality(&mut encoded, 85).encode_image(&rgb)
+    };
+    let buffer = SharedPixelBuffer::clone_from_slice(rgba.as_raw(), rgba.width(), rgba.height());
+    Ok((buffer, written.ok().filter(|()| encoded.len() < bytes.len()).map(|()| encoded)))
+}
+
+/// True when loading `url` at `size` failed this session.
+pub fn failed(url: &str, size: ImageSize) -> bool {
+    STORE.with(|store| store.borrow().failed.contains(&key(url, size)))
 }
 
 fn deliver(key: String, result: Result<SharedPixelBuffer<Rgba8Pixel>, String>) {

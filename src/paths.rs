@@ -36,6 +36,11 @@ pub fn database_dir() -> PathBuf {
 }
 
 pub fn image_cache_dir() -> PathBuf {
+    data_dir().join("images")
+}
+
+/// The image cache of versions before 0.5, deleted on start.
+pub fn legacy_image_cache_dir() -> PathBuf {
     data_dir().join("image_cache")
 }
 
