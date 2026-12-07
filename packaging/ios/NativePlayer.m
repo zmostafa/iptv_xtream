@@ -247,11 +247,12 @@ static XtreamPlayerViewController *gPlayerRef;
     _loadingVisible = YES;
     _loadingView.hidden = NO;
     _loadingView.alpha = 1;
-    [UIView animateWithDuration:0.8
+    // Only the title and logo flash (the backdrop is a separate view and stays put).
+    [UIView animateWithDuration:0.6
                           delay:0
                         options:UIViewAnimationOptionRepeat | UIViewAnimationOptionAutoreverse |
                                 UIViewAnimationOptionCurveEaseInOut | UIViewAnimationOptionAllowUserInteraction
-                     animations:^{ self->_loadingView.alpha = 0.35; }
+                     animations:^{ self->_loadingView.alpha = 0.2; }
                      completion:nil];
 }
 
@@ -534,16 +535,24 @@ static XtreamPlayerViewController *gPlayerRef;
         _elapsedLabel.text = FormatTime(time);
         _remainingLabel.text = [@"-" stringByAppendingString:FormatTime(length - time)];
     }
-    // Playing for real once the position moves; VLC reports "playing" while it still buffers, so a
-    // position stuck for a few ticks means buffering.
-    if (playing && time > 0 && time != _lastTime) {
+    // Playing for real once the position moves. VLC can report "playing" or keep a time while it
+    // still buffers, so the buffering state or a position stuck for a few ticks also counts.
+    BOOL buffering = _player.state == VLCMediaPlayerStateBuffering;
+    BOOL moving = playing && time > 0 && time != _lastTime;
+    if (moving) {
         _stalledTicks = 0;
+    } else if (playing) {
+        _stalledTicks++;
+    }
+    if (moving && !buffering) {
         if (!_loaded || _loadingVisible) {
             [self markLoaded];
             [self hideLoading];
         }
-    } else if (playing && _loaded && ++_stalledTicks >= 3) {
+    } else if (playing && _loaded && (buffering || _stalledTicks >= 3)) {
         [self showLoading];
+    } else if (!playing && _loaded && _loadingVisible) {
+        [self hideLoading];
     }
     _lastTime = time;
     if (playing && CFAbsoluteTimeGetCurrent() - _reportedAt >= 10) {
@@ -660,10 +669,8 @@ static XtreamPlayerViewController *gPlayerRef;
             }
             break;
         case VLCMediaPlayerStatePlaying:
-            // Until the first frame (see tick) the loading screen stays up.
-            if (_loaded) {
-                [self hideLoading];
-            }
+            // The loading screen goes once the position moves (see tick), not on this state, so a
+            // stall that VLC reports as "playing" keeps the title flashing.
             _statusLabel.text = @"";
             [self showControls];
             break;

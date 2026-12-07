@@ -42,7 +42,7 @@ export component PlayerPage inherits Rectangle {
         opacity: 0.6;
     }
     if (Store.player-buffering || !Store.player-loaded) && Store.player-error == "": Rectangle {
-        property <float> pulse: 0.55 + 0.45 * abs(sin(animation-tick() / 1.6s * 180deg));
+        property <float> pulse: 0.2 + 0.8 * abs(sin(animation-tick() / 1.2s * 180deg));
         if Store.player-logo.width > 0: Image {
             x: (parent.width - self.width) / 2;
             y: (parent.height - self.height) / 2;
