@@ -4,6 +4,7 @@ use std::io::{Read, Write};
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, AtomicU64, AtomicU8, Ordering};
 use std::sync::{Arc, Mutex};
+use std::time::{Duration, Instant};
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum DownloadState {
@@ -22,10 +23,12 @@ pub struct Download {
     state: AtomicU8,
     cancel: AtomicBool,
     error: Mutex<Option<String>>,
+    /// Recordings of live channels: when recording started and for how long it runs.
+    recording: Option<(Instant, Duration)>,
 }
 
 impl Download {
-    fn new(title: &str) -> Self {
+    fn new(title: &str, recording: Option<Duration>) -> Self {
         Download {
             title: title.to_string(),
             received: AtomicU64::new(0),
@@ -33,10 +36,20 @@ impl Download {
             state: AtomicU8::new(DownloadState::Queued as u8),
             cancel: AtomicBool::new(false),
             error: Mutex::new(None),
+            recording: recording.map(|length| (Instant::now(), length)),
         }
     }
 
+    /// For recordings: time recorded so far and the planned length.
+    pub fn recording(&self) -> Option<(Duration, Duration)> {
+        self.recording
+            .map(|(started, length)| (started.elapsed().min(length), length))
+    }
+
     pub fn progress(&self) -> f32 {
+        if let Some((elapsed, length)) = self.recording() {
+            return (elapsed.as_secs_f64() / length.as_secs_f64().max(1.0)).min(1.0) as f32;
+        }
         let total = self.total.load(Ordering::Relaxed);
         if total == 0 {
             return 0.0;
@@ -162,19 +175,29 @@ impl Downloads {
     /// Restarts a failed download; it resumes from the partial file when the server allows.
     pub fn retry(&self, id: u32) {
         let job = self.jobs.lock().unwrap().get(&id).cloned();
-        if let Some(job) = job {
+        if let Some(job) = job.filter(|j| j.download.recording.is_none()) {
             self.start(id, job.url.clone(), &job.download.title, &job.extension);
         }
     }
 
     pub fn start(&self, id: u32, url: String, title: &str, extension: &str) {
+        self.add(id, url, title, extension, None);
+    }
+
+    /// Records a live stream for `length` (stopping early keeps what was recorded). Unlike
+    /// downloads it starts right away instead of queueing, so it needs a connection of its own.
+    pub fn record(&self, id: u32, url: String, title: &str, length: Duration) {
+        self.add(id, url, title, "ts", Some(length));
+    }
+
+    fn add(&self, id: u32, url: String, title: &str, extension: &str, recording: Option<Duration>) {
         if self.is_active(id) {
             return;
         }
         let job = Arc::new(Job {
             url,
             extension: extension.to_string(),
-            download: Arc::new(Download::new(title)),
+            download: Arc::new(Download::new(title, recording)),
         });
         self.jobs.lock().unwrap().insert(id, job.clone());
         {
@@ -186,7 +209,10 @@ impl Downloads {
 
         let this = self.clone();
         std::thread::spawn(move || {
-            let _slot = this.slot.lock().unwrap_or_else(|e| e.into_inner());
+            let _slot = match job.download.recording {
+                Some(_) => None,
+                None => Some(this.slot.lock().unwrap_or_else(|e| e.into_inner())),
+            };
             let download = &job.download;
             if download.cancel.load(Ordering::Relaxed) {
                 download.set_state(DownloadState::Cancelled);
@@ -196,7 +222,11 @@ impl Downloads {
             download.set_state(DownloadState::Running);
             (this.notify)();
             let target = this.target_path(id, &download.title, &job.extension);
-            match this.run(&job.url, &target, download) {
+            let result = match download.recording {
+                Some((_, length)) => this.record_stream(&job.url, &target, download, length),
+                None => this.run(&job.url, &target, download),
+            };
+            match result {
                 Ok(()) => {
                     this.db.save_download(id, &target.to_string_lossy());
                     download.set_state(DownloadState::Done);
@@ -221,6 +251,80 @@ impl Downloads {
         let extension = if extension.trim().is_empty() { "mp4" } else { extension.trim() };
         self.dir
             .join(format!("{} [{id}].{extension}", sanitize_file_name(title)))
+    }
+
+    /// Writes a live stream into `<target>.part` until `length` has passed or the recording is
+    /// stopped, reconnecting when the stream drops, then renames it to `target`.
+    fn record_stream(&self, url: &str, target: &Path, download: &Download, length: Duration) -> Result<(), String> {
+        std::fs::create_dir_all(&self.dir).map_err(|e| e.to_string())?;
+        let partial = target.with_extension("part");
+        let result = self.record_into(url, &partial, download, length);
+        if download.received() == 0 {
+            let _ = std::fs::remove_file(&partial);
+            return Err(result.err().unwrap_or_else(|| "Nothing was recorded".into()));
+        }
+        result?;
+        std::fs::rename(&partial, target).map_err(|e| e.to_string())
+    }
+
+    fn record_into(&self, url: &str, partial: &Path, download: &Download, length: Duration) -> Result<(), String> {
+        let mut file = std::fs::File::create(partial).map_err(|e| e.to_string())?;
+        let deadline = Instant::now() + length;
+        let mut buffer = vec![0u8; 256 * 1024];
+        let mut last_reported = 0u64;
+        let mut failures = 0;
+        let stopped = || download.cancel.load(Ordering::Relaxed) || Instant::now() >= deadline;
+        while !stopped() {
+            let left = deadline.saturating_duration_since(Instant::now()) + Duration::from_secs(1);
+            let mut body = match self.client.get(url).timeout(left).send() {
+                Ok(response) if response.status().is_success() => response,
+                Ok(response) => {
+                    failures += 1;
+                    if download.received() == 0 {
+                        return Err(format!("HTTP {}", response.status()));
+                    }
+                    if failures >= 5 {
+                        break;
+                    }
+                    std::thread::sleep(Duration::from_secs(2));
+                    continue;
+                }
+                Err(err) => {
+                    failures += 1;
+                    if download.received() == 0 {
+                        return Err(err.without_url().to_string());
+                    }
+                    if failures >= 5 {
+                        break;
+                    }
+                    std::thread::sleep(Duration::from_secs(2));
+                    continue;
+                }
+            };
+            let mut got_data = false;
+            while !stopped() {
+                let n = match body.read(&mut buffer) {
+                    Ok(0) | Err(_) => break,
+                    Ok(n) => n,
+                };
+                got_data = true;
+                file.write_all(&buffer[..n]).map_err(|e| e.to_string())?;
+                let received = download.received.fetch_add(n as u64, Ordering::Relaxed) + n as u64;
+                if received - last_reported >= 1024 * 1024 {
+                    last_reported = received;
+                    (self.notify)();
+                }
+            }
+            // The stream dropped: reconnect, gently, and give up if it keeps sending nothing.
+            if !stopped() {
+                failures = if got_data { 0 } else { failures + 1 };
+                if failures >= 5 {
+                    break;
+                }
+                std::thread::sleep(Duration::from_millis(if got_data { 300 } else { 2000 }));
+            }
+        }
+        Ok(())
     }
 
     /// Streams `url` into `<target>.part`, resuming a previous partial file when the server
@@ -371,7 +475,7 @@ mod tests {
         let downloads = downloads_in(&dir);
         let target = dir.join("video.mp4");
 
-        let download = Download::new("video");
+        let download = Download::new("video", None);
         downloads.run(&url, &target, &download).unwrap();
 
         assert_eq!(std::fs::read(&target).unwrap(), body);
@@ -390,10 +494,66 @@ mod tests {
         std::fs::create_dir_all(&dir).unwrap();
         std::fs::write(target.with_extension("part"), &body[..100_000]).unwrap();
 
-        let download = Download::new("video");
+        let download = Download::new("video", None);
         downloads.run(&url, &target, &download).unwrap();
 
         assert_eq!(std::fs::read(&target).unwrap(), body);
         assert_eq!(download.total(), body.len() as u64);
+    }
+
+    /// A live stream that sends a little data, then drops the connection, again and again.
+    fn serve_flaky_live() -> (String, Arc<AtomicU64>) {
+        let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+        let addr = listener.local_addr().unwrap();
+        let connections = Arc::new(AtomicU64::new(0));
+        let counter = connections.clone();
+        std::thread::spawn(move || {
+            for stream in listener.incoming() {
+                let Ok(mut stream) = stream else { break };
+                counter.fetch_add(1, Ordering::Relaxed);
+                std::thread::spawn(move || {
+                    let mut request = [0u8; 1024];
+                    let _ = stream.read(&mut request);
+                    let _ = stream.write_all(b"HTTP/1.1 200 OK\r\nContent-Type: video/mp2t\r\nConnection: close\r\n\r\n");
+                    for _ in 0..3 {
+                        if stream.write_all(&[0x47; 188 * 10]).is_err() {
+                            return;
+                        }
+                        std::thread::sleep(Duration::from_millis(100));
+                    }
+                });
+            }
+        });
+        (format!("http://{addr}/live/1.ts"), connections)
+    }
+
+    #[test]
+    fn failed_recording_leaves_no_file() {
+        let dir = scratch_dir("record_fail");
+        let downloads = downloads_in(&dir);
+        let target = dir.join("channel.ts");
+        let download = Download::new("channel", Some(Duration::from_secs(5)));
+        let unreachable = "http://127.0.0.1:9/live/1.ts";
+        assert!(downloads.record_stream(unreachable, &target, &download, Duration::from_secs(5)).is_err());
+        assert!(!target.exists() && !target.with_extension("part").exists());
+    }
+
+    #[test]
+    fn records_until_the_time_is_up_across_drops() {
+        let (url, connections) = serve_flaky_live();
+        let dir = scratch_dir("record");
+        let downloads = downloads_in(&dir);
+        let target = dir.join("channel.ts");
+        let download = Download::new("channel", Some(Duration::from_millis(1500)));
+        let started = Instant::now();
+        downloads
+            .record_stream(&url, &target, &download, Duration::from_millis(1500))
+            .unwrap();
+        assert!(started.elapsed() >= Duration::from_millis(1500));
+        assert!(connections.load(Ordering::Relaxed) >= 2, "reconnects after a drop");
+        let len = std::fs::metadata(&target).unwrap().len();
+        assert!(len > 0 && len == download.received());
+        assert!(!target.with_extension("part").exists());
+        assert!((download.progress() - 1.0).abs() < 0.01);
     }
 }

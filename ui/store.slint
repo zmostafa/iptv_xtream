@@ -77,6 +77,10 @@ export global Store {
     in property <bool> guide-favorite;
     callback guide-toggle-favorite();
     callback guide-multiview();
+    in-out property <bool> guide-record-open;
+    in property <string> guide-record-until;
+    callback guide-record-toggle();
+    callback guide-record(int);
     callback play-multiview();
     callback guide-watch-live();
     callback guide-select-day(int);

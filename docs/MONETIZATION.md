@@ -99,7 +99,9 @@ Next, in order of what people pay for:
 7. [x] **Themes and layout options**: six accent colours, three poster sizes
 8. [x] **Scheduled downloads**: the next 1–3 episodes of series in My list, checked after
        opening the app at most every six hours (still to do: Wi-Fi only, overnight)
-9. [ ] **Recording live channels** to the downloads folder
+9. [x] **Recording live channels** to the downloads folder: from the TV guide, for 30 min,
+   1 h, 2 h or until the live programme ends; reconnects when the stream drops, stopping
+   early keeps what was recorded (still to do: recordings scheduled for later programmes)
 
 Store work:
 

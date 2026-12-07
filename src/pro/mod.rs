@@ -33,6 +33,8 @@ pub enum Feature {
     Themes,
     /// Next episodes of favourite series downloaded automatically.
     AutoDownload,
+    /// Live channels recorded into Downloads.
+    Recording,
 }
 
 impl Feature {
@@ -46,6 +48,7 @@ impl Feature {
             Feature::MultiView => "Multi-view",
             Feature::Themes => "Themes and poster sizes",
             Feature::AutoDownload => "Automatic downloads",
+            Feature::Recording => "Recording live TV",
         }
     }
 }

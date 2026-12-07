@@ -63,11 +63,45 @@ export component GuidePage inherits Rectangle {
                         }
                     }
                     PillButton {
+                        icon: Icons.record;
+                        text: "Record";
+                        active: Store.guide-record-open;
+                        clicked => {
+                            Store.guide-record-toggle();
+                        }
+                    }
+                    PillButton {
                         icon: Store.guide-favorite ? Icons.heart : Icons.heart-outline;
                         text: Store.guide-favorite ? "In My list" : "My list";
                         clicked => {
                             Store.guide-toggle-favorite();
                         }
+                    }
+                }
+            }
+        }
+        if Store.guide-record-open: Flickable {
+            height: 40px;
+            content-width: max(self.width, record-chips.preferred-width);
+            record-chips := HorizontalLayout {
+                spacing: 8px;
+                alignment: start;
+                Text {
+                    text: "Record for";
+                    color: Theme.text-dim;
+                    vertical-alignment: center;
+                }
+                for choice in [{ text: "30 min", minutes: 30 }, { text: "1 hour", minutes: 60 }, { text: "2 hours", minutes: 120 }]: PillButton {
+                    text: choice.text;
+                    clicked => {
+                        Store.guide-record(choice.minutes);
+                    }
+                }
+                if Store.guide-record-until != "": PillButton {
+                    primary: true;
+                    text: Store.guide-record-until;
+                    clicked => {
+                        Store.guide-record(-1);
                     }
                 }
             }

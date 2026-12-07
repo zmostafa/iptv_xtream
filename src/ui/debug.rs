@@ -124,6 +124,8 @@ fn run_action(app: &Rc<App>, action: &str) {
         "multiview" => app.play_multiview(None),
         "multiview-audio" => app.multiview_select(index),
         "guide-favorite" => app.guide_toggle_favorite(),
+        "record-menu" => app.guide_record_toggle(),
+        "record" => app.guide_record(arg.parse().unwrap_or(1)),
         "scroll" => app.ui().global::<Store>().set_debug_scroll(index as f32),
         "sync-folder" => app.sync_folder_chosen(arg.into()),
         "sync-enable" => {

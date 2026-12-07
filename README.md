@@ -216,6 +216,9 @@ Everything above is free. Pro (Settings → Xtream Pro) adds:
 - **Appearance**: accent colours and poster sizes.
 - **Automatic downloads**: the next episodes of the series in My list download by themselves,
   ready offline.
+- **Recording live TV**: Record in a channel's TV guide saves it to Downloads for 30 minutes,
+  one or two hours, or until the current programme ends. A recording uses one of your
+  provider's connections while it runs; stopping it early keeps what was recorded.
 
 Licence keys are Ed25519-signed and checked offline against the public key in
 `src/pro/license.rs`. To issue them:

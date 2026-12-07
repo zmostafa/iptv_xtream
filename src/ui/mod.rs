@@ -20,6 +20,7 @@ mod sync;
 mod multiview;
 mod appearance;
 mod auto_download;
+mod recording;
 
 #[cfg(target_os = "ios")]
 pub(crate) use app::with_app;
@@ -78,6 +79,8 @@ fn wire(app: &Rc<App>, ui: &AppWindow) {
     on!(on_appearance_set_poster, |app, i| app.set_poster_size(i.max(0) as usize));
     on!(on_guide_toggle_favorite, |app| app.guide_toggle_favorite());
     on!(on_guide_multiview, |app| app.guide_multiview());
+    on!(on_guide_record_toggle, |app| app.guide_record_toggle());
+    on!(on_guide_record, |app, minutes| app.guide_record(minutes));
     on!(on_play_multiview, |app| app.play_multiview(None));
     on!(on_player_multiview_select, |app, index| app.multiview_select(index.max(0) as usize));
     on!(on_sync_disable, |app| app.sync_disable());

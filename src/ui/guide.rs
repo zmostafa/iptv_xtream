@@ -21,6 +21,13 @@ pub struct GuideState {
     shown: Vec<usize>,
 }
 
+impl GuideState {
+    pub fn live_programme(&self) -> Option<&Programme> {
+        let now = now();
+        self.programmes.iter().find(|p| p.is_live(now))
+    }
+}
+
 fn local(ts: i64) -> Option<DateTime<Local>> {
     Local.timestamp_opt(ts, 0).single()
 }
@@ -56,6 +63,7 @@ impl App {
         let ui = self.ui();
         let store = ui.global::<Store>();
         store.set_guide_title(stream.name.clone().into());
+        store.set_guide_record_open(false);
         store.set_guide_favorite(self.db.is_favorite(crate::db::FavoriteKind::Live, stream.stream_id as i64));
         store.set_guide_logo(Default::default());
         if let Some(url) = stream.logo() {

@@ -24,6 +24,15 @@ fn title_from_path(path: &str) -> String {
     }
 }
 
+/// 75 s → "1:15", 3725 s → "1:02:05".
+fn duration_text(duration: std::time::Duration) -> String {
+    let secs = duration.as_secs();
+    match secs / 3600 {
+        0 => format!("{}:{:02}", secs / 60, secs % 60),
+        hours => format!("{hours}:{:02}:{:02}", secs / 60 % 60, secs % 60),
+    }
+}
+
 impl App {
     pub fn downloads_changed(self: &Rc<Self>) {
         self.refresh_downloads();
@@ -44,7 +53,14 @@ impl App {
                 }
                 DownloadState::Running => {
                     active += 1;
-                    let status = if download.total() > 0 {
+                    let status = if let Some((elapsed, length)) = download.recording() {
+                        format!(
+                            "Recording  ·  {} of {}  ·  {}",
+                            duration_text(elapsed),
+                            duration_text(length),
+                            format_size(download.received())
+                        )
+                    } else if download.total() > 0 {
                         format!(
                             "{:.0}%  ·  {} of {}",
                             download.progress() * 100.0,
@@ -132,5 +148,16 @@ impl App {
         let dir = self.downloads.dir();
         let _ = std::fs::create_dir_all(dir);
         open_external(&dir.to_string_lossy());
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn durations() {
+        assert_eq!(duration_text(std::time::Duration::from_secs(75)), "1:15");
+        assert_eq!(duration_text(std::time::Duration::from_secs(3725)), "1:02:05");
     }
 }
