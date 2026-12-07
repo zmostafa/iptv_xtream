@@ -68,6 +68,7 @@ impl App {
             start: 0,
             live: true,
             multiview: true,
+            artwork: Default::default(),
         });
     }
 

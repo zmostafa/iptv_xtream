@@ -57,6 +57,11 @@ pub fn metahub_background(imdb_id: &str) -> String {
     format!("https://images.metahub.space/background/medium/{}/img", encode(imdb_id))
 }
 
+/// Cinemeta's title logo (a transparent image of the title) for an IMDb id.
+pub fn metahub_logo(imdb_id: &str) -> String {
+    format!("https://images.metahub.space/logo/medium/{}/img", encode(imdb_id))
+}
+
 /// A Wikimedia Commons file link (`.../Special:FilePath/Name.jpg`) as a small thumbnail.
 fn commons_thumbnail(file: &str) -> String {
     format!("{}?width=240", file.replacen("http://", "https://", 1))

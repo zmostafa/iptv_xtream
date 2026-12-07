@@ -308,6 +308,9 @@ impl Player {
             let store = ui.global::<Store>();
             store.set_player_paused(status.paused);
             store.set_player_buffering(status.buffering || !status.has_video && !status.finished);
+            if status.has_video {
+                store.set_player_loaded(true);
+            }
             store.set_player_muted(status.muted);
             store.set_player_volume(status.volume as f32);
             store.set_player_position(status.position as f32);

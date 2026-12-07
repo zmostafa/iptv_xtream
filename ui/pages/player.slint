@@ -1,7 +1,7 @@
 import { Slider } from "std-widgets.slint";
 import { Theme, Icons } from "../theme.slint";
 import { Store } from "../store.slint";
-import { IconButton, Icon, LoadingDots } from "../widgets.slint";
+import { IconButton, Icon } from "../widgets.slint";
 
 export component PlayerPage inherits Rectangle {
     background: black;
@@ -32,10 +32,38 @@ export component PlayerPage inherits Rectangle {
         image-fit: contain;
     }
 
-    if Store.player-buffering && Store.player-error == "": LoadingDots {
-        x: (parent.width - self.width) / 2;
-        y: (parent.height - self.height) / 2;
-        color: white;
+    // Stremio-style loading screen: the backdrop, dimmed, until the first frame, and the title's
+    // logo (or its name) pulsing while the video opens or buffers.
+    if !Store.player-loaded && Store.player-error == "": Image {
+        width: 100%;
+        height: 100%;
+        source: Store.player-backdrop;
+        image-fit: cover;
+        opacity: 0.6;
+    }
+    if (Store.player-buffering || !Store.player-loaded) && Store.player-error == "": Rectangle {
+        property <float> pulse: 0.55 + 0.45 * abs(sin(animation-tick() / 1.6s * 180deg));
+        if Store.player-logo.width > 0: Image {
+            x: (parent.width - self.width) / 2;
+            y: (parent.height - self.height) / 2;
+            width: min(parent.width * 0.42, 560px);
+            height: min(parent.height * 0.24, 220px);
+            source: Store.player-logo;
+            image-fit: contain;
+            opacity: parent.pulse;
+        }
+        if Store.player-logo.width == 0: Text {
+            x: (parent.width - self.width) / 2;
+            y: (parent.height - self.height) / 2;
+            width: min(parent.width * 0.7, 900px);
+            text: Store.player-title;
+            color: white;
+            font-size: 40px;
+            font-weight: 800;
+            horizontal-alignment: center;
+            wrap: word-wrap;
+            opacity: parent.pulse;
+        }
     }
     if Store.player-error != "": Text {
         x: 40px;

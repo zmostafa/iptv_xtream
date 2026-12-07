@@ -12,6 +12,33 @@
 extern void xtream_native_progress(long index, double position, double duration, int closed);
 extern void xtream_sync_folder_chosen(const char *name);
 
+// Loads an artwork image ({"file": cached path, "url": fallback}) and hands it over on the main thread.
+static void LoadArtwork(id spec, void (^done)(UIImage *image)) {
+    if (![spec isKindOfClass:NSDictionary.class]) {
+        return;
+    }
+    NSString *file = [spec[@"file"] isKindOfClass:NSString.class] ? spec[@"file"] : @"";
+    NSString *link = [spec[@"url"] isKindOfClass:NSString.class] ? spec[@"url"] : @"";
+    if (file.length > 0 && [NSFileManager.defaultManager fileExistsAtPath:file]) {
+        UIImage *image = [UIImage imageWithContentsOfFile:file];
+        if (image) {
+            done(image);
+            return;
+        }
+    }
+    NSURL *url = link.length > 0 ? [NSURL URLWithString:link] : nil;
+    if (!url) {
+        return;
+    }
+    [[NSURLSession.sharedSession dataTaskWithURL:url
+                               completionHandler:^(NSData *data, NSURLResponse *response, NSError *error) {
+        UIImage *image = data ? [UIImage imageWithData:data] : nil;
+        if (image) {
+            dispatch_async(dispatch_get_main_queue(), ^{ done(image); });
+        }
+    }] resume];
+}
+
 static NSString *FormatTime(int milliseconds) {
     int total = MAX(milliseconds, 0) / 1000;
     int h = total / 3600, m = (total / 60) % 60, s = total % 60;
@@ -60,7 +87,18 @@ static XtreamPlayerViewController *gPlayerRef;
     UIButton *_forwardButton;
     UIButton *_previousButton;
     UIButton *_nextButton;
-    UIActivityIndicatorView *_spinner;
+    // Loading screen (as in Stremio): the backdrop, dimmed, until the first frame, and the logo
+    // (or the title) pulsing while the video opens or buffers.
+    UIImageView *_artworkView;
+    UIView *_loadingView;
+    UIImageView *_logoView;
+    UILabel *_loadingTitle;
+    BOOL _loadingVisible;
+    BOOL _loaded;
+    int _lastTime;
+    int _stalledTicks;
+    id _backdropSpec;
+    id _logoSpec;
     NSTimer *_ticker;
     NSTimer *_hideTimer;
 
@@ -79,7 +117,10 @@ static XtreamPlayerViewController *gPlayerRef;
     _items = [request[@"items"] isKindOfClass:NSArray.class] ? request[@"items"] : @[];
     _index = MAX(0, MIN([request[@"start"] integerValue], (NSInteger)_items.count - 1));
     _live = [request[@"live"] boolValue];
+    _backdropSpec = request[@"backdrop"];
+    _logoSpec = request[@"logo"];
     if (self.isViewLoaded) {
+        [self applyArtwork];
         [self startCurrentItem];
     }
 }
@@ -103,16 +144,8 @@ static XtreamPlayerViewController *gPlayerRef;
     _player.delegate = self;
     _player.drawable = _videoView;
 
+    [self buildLoadingScreen];
     [self buildControls];
-    _spinner = [[UIActivityIndicatorView alloc] initWithActivityIndicatorStyle:UIActivityIndicatorViewStyleLarge];
-    _spinner.color = UIColor.whiteColor;
-    _spinner.translatesAutoresizingMaskIntoConstraints = NO;
-    _spinner.hidesWhenStopped = YES;
-    [self.view addSubview:_spinner];
-    [NSLayoutConstraint activateConstraints:@[
-        [_spinner.centerXAnchor constraintEqualToAnchor:self.view.centerXAnchor],
-        [_spinner.centerYAnchor constraintEqualToAnchor:self.view.centerYAnchor],
-    ]];
 
     _statusLabel = [[UILabel alloc] init];
     _statusLabel.textColor = UIColor.whiteColor;
@@ -128,7 +161,111 @@ static XtreamPlayerViewController *gPlayerRef;
 
     _controlsVisible = YES;
     _ticker = [NSTimer scheduledTimerWithTimeInterval:0.5 target:self selector:@selector(tick) userInfo:nil repeats:YES];
+    [self applyArtwork];
     [self startCurrentItem];
+}
+
+- (void)buildLoadingScreen {
+    _artworkView = [[UIImageView alloc] initWithFrame:self.view.bounds];
+    _artworkView.autoresizingMask = UIViewAutoresizingFlexibleWidth | UIViewAutoresizingFlexibleHeight;
+    _artworkView.contentMode = UIViewContentModeScaleAspectFill;
+    _artworkView.clipsToBounds = YES;
+    _artworkView.alpha = 0.6;
+    _artworkView.userInteractionEnabled = NO;
+    [self.view addSubview:_artworkView];
+
+    _loadingView = [[UIView alloc] initWithFrame:self.view.bounds];
+    _loadingView.autoresizingMask = UIViewAutoresizingFlexibleWidth | UIViewAutoresizingFlexibleHeight;
+    _loadingView.userInteractionEnabled = NO;
+    _loadingView.hidden = YES;
+    [self.view addSubview:_loadingView];
+
+    _logoView = [[UIImageView alloc] init];
+    _logoView.contentMode = UIViewContentModeScaleAspectFit;
+    _logoView.translatesAutoresizingMaskIntoConstraints = NO;
+    [_loadingView addSubview:_logoView];
+
+    _loadingTitle = [[UILabel alloc] init];
+    _loadingTitle.textColor = UIColor.whiteColor;
+    _loadingTitle.font = [UIFont systemFontOfSize:40 weight:UIFontWeightHeavy];
+    _loadingTitle.textAlignment = NSTextAlignmentCenter;
+    _loadingTitle.numberOfLines = 3;
+    _loadingTitle.adjustsFontSizeToFitWidth = YES;
+    _loadingTitle.minimumScaleFactor = 0.6;
+    _loadingTitle.translatesAutoresizingMaskIntoConstraints = NO;
+    [_loadingView addSubview:_loadingTitle];
+
+    NSLayoutConstraint *logoWidth = [_logoView.widthAnchor constraintEqualToAnchor:_loadingView.widthAnchor multiplier:0.42];
+    NSLayoutConstraint *logoHeight = [_logoView.heightAnchor constraintEqualToAnchor:_loadingView.heightAnchor multiplier:0.24];
+    logoWidth.priority = UILayoutPriorityDefaultHigh;
+    logoHeight.priority = UILayoutPriorityDefaultHigh;
+    [NSLayoutConstraint activateConstraints:@[
+        [_logoView.centerXAnchor constraintEqualToAnchor:_loadingView.centerXAnchor],
+        [_logoView.centerYAnchor constraintEqualToAnchor:_loadingView.centerYAnchor],
+        logoWidth,
+        logoHeight,
+        [_logoView.widthAnchor constraintLessThanOrEqualToConstant:560],
+        [_logoView.heightAnchor constraintLessThanOrEqualToConstant:220],
+        [_loadingTitle.centerXAnchor constraintEqualToAnchor:_loadingView.centerXAnchor],
+        [_loadingTitle.centerYAnchor constraintEqualToAnchor:_loadingView.centerYAnchor],
+        [_loadingTitle.widthAnchor constraintLessThanOrEqualToAnchor:_loadingView.widthAnchor multiplier:0.7],
+        [_loadingTitle.widthAnchor constraintLessThanOrEqualToConstant:900],
+    ]];
+}
+
+// Shows this request's backdrop and logo (loaded from the app's image cache, or downloaded).
+- (void)applyArtwork {
+    _artworkView.image = nil;
+    _logoView.image = nil;
+    _logoView.hidden = YES;
+    _loadingTitle.hidden = NO;
+    _loadingTitle.text = _heading;
+    __weak XtreamPlayerViewController *weakSelf = self;
+    id backdrop = _backdropSpec;
+    id logo = _logoSpec;
+    LoadArtwork(backdrop, ^(UIImage *image) {
+        XtreamPlayerViewController *me = weakSelf;
+        if (me && me->_backdropSpec == backdrop) {
+            me->_artworkView.image = image;
+        }
+    });
+    LoadArtwork(logo, ^(UIImage *image) {
+        XtreamPlayerViewController *me = weakSelf;
+        if (me && me->_logoSpec == logo) {
+            me->_logoView.image = image;
+            me->_logoView.hidden = NO;
+            me->_loadingTitle.hidden = YES;
+        }
+    });
+}
+
+- (void)showLoading {
+    _artworkView.hidden = _loaded;
+    if (_loadingVisible) {
+        return;
+    }
+    _loadingVisible = YES;
+    _loadingView.hidden = NO;
+    _loadingView.alpha = 1;
+    [UIView animateWithDuration:0.8
+                          delay:0
+                        options:UIViewAnimationOptionRepeat | UIViewAnimationOptionAutoreverse |
+                                UIViewAnimationOptionCurveEaseInOut | UIViewAnimationOptionAllowUserInteraction
+                     animations:^{ self->_loadingView.alpha = 0.35; }
+                     completion:nil];
+}
+
+- (void)hideLoading {
+    _loadingVisible = NO;
+    [_loadingView.layer removeAllAnimations];
+    _loadingView.hidden = YES;
+    _artworkView.hidden = _loaded;
+}
+
+// The first frame is on screen: the backdrop goes, the logo stays only while buffering.
+- (void)markLoaded {
+    _loaded = YES;
+    _artworkView.hidden = YES;
 }
 
 - (void)buildControls {
@@ -292,7 +429,10 @@ static XtreamPlayerViewController *gPlayerRef;
     [_player play];
     _started = YES;
     [UIApplication.sharedApplication setIdleTimerDisabled:YES];
-    [_spinner startAnimating];
+    _loaded = NO;
+    _lastTime = 0;
+    _stalledTicks = 0;
+    [self showLoading];
     [self refreshButtons];
     [self showControls];
 }
@@ -394,9 +534,18 @@ static XtreamPlayerViewController *gPlayerRef;
         _elapsedLabel.text = FormatTime(time);
         _remainingLabel.text = [@"-" stringByAppendingString:FormatTime(length - time)];
     }
-    if (playing && _spinner.isAnimating && time > 0) {
-        [_spinner stopAnimating];
+    // Playing for real once the position moves; VLC reports "playing" while it still buffers, so a
+    // position stuck for a few ticks means buffering.
+    if (playing && time > 0 && time != _lastTime) {
+        _stalledTicks = 0;
+        if (!_loaded || _loadingVisible) {
+            [self markLoaded];
+            [self hideLoading];
+        }
+    } else if (playing && _loaded && ++_stalledTicks >= 3) {
+        [self showLoading];
     }
+    _lastTime = time;
     if (playing && CFAbsoluteTimeGetCurrent() - _reportedAt >= 10) {
         [self reportProgress:NO];
     }
@@ -507,11 +656,14 @@ static XtreamPlayerViewController *gPlayerRef;
         case VLCMediaPlayerStateOpening:
         case VLCMediaPlayerStateBuffering:
             if (!_player.isPlaying) {
-                [_spinner startAnimating];
+                [self showLoading];
             }
             break;
         case VLCMediaPlayerStatePlaying:
-            [_spinner stopAnimating];
+            // Until the first frame (see tick) the loading screen stays up.
+            if (_loaded) {
+                [self hideLoading];
+            }
             _statusLabel.text = @"";
             [self showControls];
             break;
@@ -523,12 +675,12 @@ static XtreamPlayerViewController *gPlayerRef;
             if (_index + 1 < (NSInteger)_items.count) {
                 [self nextItem];
             } else {
-                [_spinner stopAnimating];
+                [self hideLoading];
                 [self showControls];
             }
             break;
         case VLCMediaPlayerStateError:
-            [_spinner stopAnimating];
+            [self hideLoading];
             _statusLabel.text = @"Could not play this stream.\nCheck your connection and try again.";
             [_hideTimer invalidate];
             _controlsVisible = YES;

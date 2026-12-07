@@ -38,6 +38,11 @@ impl ImageCache {
         }
     }
 
+    /// Where the image for `key` is (or would be) stored.
+    pub fn path(&self, key: &str) -> PathBuf {
+        self.file(key)
+    }
+
     fn file(&self, key: &str) -> PathBuf {
         let hash = Sha256::digest(key.as_bytes());
         let name: String = hash[..16].iter().map(|b| format!("{b:02x}")).collect();

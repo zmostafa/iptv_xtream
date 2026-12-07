@@ -19,14 +19,21 @@ pub fn play(request: &PlayRequest) -> Result<(), String> {
         .iter()
         .map(|item| serde_json::json!({ "url": item.url, "title": item.title, "resume": item.resume }))
         .collect();
+    let image = |url: &str, size| {
+        let file = crate::ui::cached_image_file(url, size).map(|p| p.to_string_lossy().into_owned());
+        serde_json::json!({ "url": url, "file": file.unwrap_or_default() })
+    };
     let json = serde_json::json!({
         "title": request.title,
+        "backdrop": image(&request.artwork.backdrop, crate::ui::ImageSize::Backdrop),
+        "logo": image(&request.artwork.logo, crate::ui::ImageSize::Title),
         "live": request.live,
         "start": request.start,
         "multiview": request.multiview,
         "items": items,
     })
     .to_string();
+    log::debug!("[PLAYER] native request {json}");
     let json = CString::new(json).map_err(|e| e.to_string())?;
     // SAFETY: the pointer is valid for the call; the native side copies what it needs.
     unsafe { xtream_native_play(json.as_ptr()) };

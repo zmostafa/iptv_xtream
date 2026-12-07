@@ -8,7 +8,7 @@ use super::runtime;
 use super::{CastMember, Chip, Details, EpisodeRow, StreamRow, Store};
 use crate::db::FavoriteKind;
 use crate::downloads::DownloadState;
-use crate::metadata::{metahub_background, Kind};
+use crate::metadata::{metahub_background, metahub_logo, Kind};
 use crate::models::{display, Episode, Movie, MovieDetails, Series, SeriesInfo};
 use crate::player::PlayRequest;
 use crate::search::normalize;
@@ -122,8 +122,13 @@ fn initials(name: &str) -> String {
 }
 
 /// The first backdrop that is really a backdrop: not one of the posters, and landscape once
-/// loaded (providers often send the poster as the backdrop). Empty while one is loading.
-fn pick_backdrop(candidates: &[String], posters: &[String], mut ready: impl FnMut() -> Box<dyn FnOnce()>) -> slint::Image {
+/// loaded (providers often send the poster as the backdrop), with its URL. While one is loading,
+/// no image and that URL.
+fn pick_backdrop(
+    candidates: &[String],
+    posters: &[String],
+    mut ready: impl FnMut() -> Box<dyn FnOnce()>,
+) -> (slint::Image, Option<String>) {
     let mut seen: Vec<&str> = Vec::new();
     for url in candidates {
         if url.is_empty() || seen.contains(&url.as_str()) || posters.contains(url) {
@@ -134,14 +139,14 @@ fn pick_backdrop(candidates: &[String], posters: &[String], mut ready: impl FnMu
             Some(image) => {
                 let size = image.size();
                 if size.width as f32 >= size.height as f32 * 1.2 {
-                    return image;
+                    return (image, Some(url.clone()));
                 }
             }
             None if images::failed(url, ImageSize::Backdrop) => {}
-            None => break,
+            None => return (slint::Image::default(), Some(url.clone())),
         }
     }
-    slint::Image::default()
+    (slint::Image::default(), None)
 }
 
 fn season_label(season: u32) -> String {
@@ -598,7 +603,16 @@ impl App {
         let mut backdrops: Vec<String> = backdrop.into_iter().collect();
         backdrops.extend(meta_str(|m| &m.background));
         backdrops.extend(imdb.as_deref().map(metahub_background));
-        let backdrop_image = pick_backdrop(&backdrops, &posters, || Box::new(rerender(self)));
+        let (backdrop_image, backdrop_url) = pick_backdrop(&backdrops, &posters, || Box::new(rerender(self)));
+        let logo = meta_str(|m| &m.logo).or_else(|| imdb.as_deref().map(metahub_logo)).unwrap_or_default();
+        if !logo.is_empty() {
+            // Fetched now so the player's loading screen has it at once.
+            let _ = images::get(&logo, ImageSize::Title, || {});
+        }
+        *self.details_artwork.borrow_mut() = crate::player::Artwork {
+            backdrop: backdrop_url.unwrap_or_default(),
+            logo,
+        };
 
         let names: Vec<String> = cast.as_deref().map(split_list).unwrap_or_default();
         let people = meta.map(|m| m.people.as_slice()).unwrap_or_default();

@@ -6,6 +6,8 @@ use super::downloads_page::DownloadEntry;
 use super::player::{Player, Started};
 use super::runtime;
 use super::search::SearchState;
+#[cfg(not(target_os = "ios"))]
+use super::images::{self, ImageSize};
 use super::{AppWindow, Page, Store};
 use crate::api::{ApiError, Credentials, Xtream};
 use crate::db::{Database, ImageCache};
@@ -51,6 +53,8 @@ pub struct App {
     pub grid: Rc<GridModel>,
     pub details: RefCell<Option<DetailsState>>,
     pub guide: RefCell<Option<super::guide::GuideState>>,
+    /// The backdrop and logo of the title on the details page, for the player's loading screen.
+    pub details_artwork: RefCell<crate::player::Artwork>,
     pub sources: RefCell<Vec<SourceEntry>>,
     pub search: RefCell<SearchState>,
     pub discover: RefCell<DiscoverCache>,
@@ -148,6 +152,7 @@ impl App {
             grid: GridModel::new(),
             details: RefCell::new(None),
             guide: RefCell::new(None),
+            details_artwork: Default::default(),
             sources: RefCell::new(Vec::new()),
             search: RefCell::new(SearchState::default()),
             discover: RefCell::new(DiscoverCache::default()),
@@ -530,6 +535,10 @@ impl App {
     // Playback --------------------------------------------------------------------------
 
     pub fn play(self: &Rc<Self>, mut request: PlayRequest) {
+        let artwork = &request.artwork;
+        if artwork.backdrop.is_empty() && artwork.logo.is_empty() && matches!(*self.route.borrow(), Route::Details(_)) {
+            request.artwork = self.details_artwork.borrow().clone();
+        }
         if !request.live {
             for item in &mut request.items {
                 if let Some(resume) = item.watch_id.and_then(|id| self.db.resume(id)) {
@@ -540,6 +549,28 @@ impl App {
         let ui = self.ui();
         let store = ui.global::<Store>();
         store.set_player_title(request.title.clone().into());
+        store.set_player_loaded(false);
+        store.set_player_backdrop(Default::default());
+        store.set_player_logo(Default::default());
+        #[cfg(not(target_os = "ios"))]
+        {
+            let weak = self.ui.clone();
+            if !request.artwork.backdrop.is_empty() {
+                let weak = weak.clone();
+                images::with(&request.artwork.backdrop, ImageSize::Backdrop, move |image| {
+                    if let Some(ui) = weak.upgrade() {
+                        ui.global::<Store>().set_player_backdrop(image);
+                    }
+                });
+            }
+            if !request.artwork.logo.is_empty() {
+                images::with(&request.artwork.logo, ImageSize::Title, move |image| {
+                    if let Some(ui) = weak.upgrade() {
+                        ui.global::<Store>().set_player_logo(image);
+                    }
+                });
+            }
+        }
         store.set_player_subtitle("".into());
         store.set_player_live(request.live);
         store.set_player_position(0.0);
@@ -591,9 +622,12 @@ impl App {
                 start,
                 live: true,
                 multiview: false,
+                artwork: Default::default(),
             },
             None => PlayRequest::single(&stream.name, api.live_url(stream), None, true),
         };
+        let mut request = request;
+        request.artwork.logo = stream.logo().map(str::to_owned).unwrap_or_default();
         self.play(request);
     }
 
@@ -629,6 +663,7 @@ impl App {
             start,
             live: false,
             multiview: false,
+            artwork: Default::default(),
         });
     }
 

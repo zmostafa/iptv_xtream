@@ -16,6 +16,14 @@ pub struct PlayItem {
     pub resume: f64,
 }
 
+/// What the player shows while a video opens or buffers: the title's backdrop, dimmed, with its
+/// logo pulsing in the middle (the title itself when there is no logo). URLs; empty when unknown.
+#[derive(Clone, Debug, Default)]
+pub struct Artwork {
+    pub backdrop: String,
+    pub logo: String,
+}
+
 #[derive(Clone, Debug)]
 pub struct PlayRequest {
     pub title: String,
@@ -25,6 +33,7 @@ pub struct PlayRequest {
     pub live: bool,
     /// Live channels shown side by side (2 to 4 items) instead of one after another.
     pub multiview: bool,
+    pub artwork: Artwork,
 }
 
 /// Most channels shown at once in multi-view.
@@ -63,6 +72,7 @@ impl PlayRequest {
             start: 0,
             live,
             multiview: false,
+            artwork: Artwork::default(),
         }
     }
 

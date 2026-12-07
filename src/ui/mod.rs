@@ -24,6 +24,8 @@ mod recording;
 
 #[cfg(target_os = "ios")]
 pub(crate) use app::with_app;
+#[cfg(target_os = "ios")]
+pub(crate) use images::{cached_file as cached_image_file, ImageSize};
 
 slint::include_modules!();
 

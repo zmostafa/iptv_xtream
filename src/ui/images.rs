@@ -23,6 +23,8 @@ pub enum ImageSize {
     Backdrop,
     /// Cast photos.
     Face,
+    /// Title logos on the player's loading screen.
+    Title,
 }
 
 impl ImageSize {
@@ -33,6 +35,7 @@ impl ImageSize {
             ImageSize::Thumb => 480,
             ImageSize::Backdrop => 1600,
             ImageSize::Face => 200,
+            ImageSize::Title => 800,
         }
     }
 }
@@ -211,6 +214,13 @@ fn shrink(bytes: &[u8], max_side: u32) -> Result<(SharedPixelBuffer<Rgba8Pixel>,
     };
     let buffer = SharedPixelBuffer::clone_from_slice(rgba.as_raw(), rgba.width(), rgba.height());
     Ok((buffer, written.ok().filter(|()| encoded.len() < bytes.len()).map(|()| encoded)))
+}
+
+/// The cached file of `url` at `size`, once it has been downloaded (for the iOS player).
+#[cfg_attr(not(target_os = "ios"), allow(dead_code))]
+pub fn cached_file(url: &str, size: ImageSize) -> Option<std::path::PathBuf> {
+    let path = LOADER.get()?.cache.path(&key(url, size));
+    path.exists().then_some(path)
 }
 
 /// True when loading `url` at `size` failed this session.

@@ -213,6 +213,10 @@ export global Store {
     in property <string> player-subtitle;
     in property <bool> player-paused;
     in property <bool> player-buffering;
+    // Loading screen: until the first frame, the backdrop (dimmed) with the logo or title pulsing.
+    in property <bool> player-loaded;
+    in property <image> player-backdrop;
+    in property <image> player-logo;
     in property <bool> player-live;
     in property <bool> player-muted;
     in property <bool> player-has-next;
