@@ -259,6 +259,18 @@ pub struct Meta {
     pub imdb_id: String,
     pub trailers: Vec<Trailer>,
     pub videos: Vec<Video>,
+    /// Cast with photos, added by `metadata` (TVmaze, Wikidata); not part of Stremio's format.
+    pub people: Vec<Person>,
+}
+
+#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct Person {
+    pub name: String,
+    /// The name in other languages, to match a provider's cast list (often Arabic).
+    pub other_names: Vec<String>,
+    pub character: String,
+    pub photo: String,
 }
 
 #[derive(Clone, Debug, Default, Serialize, Deserialize)]

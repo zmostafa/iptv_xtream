@@ -2,14 +2,16 @@
 //!
 //! - Cinemeta (Stremio's public catalog, no key) for movies and series.
 //! - TVmaze (no key) as the series fallback; it also finds Arabic titles.
-//! - Wikidata maps the provider's TMDB id to an IMDb id, the key every Stremio addon uses.
+//! - Wikidata maps the provider's TMDB id to an IMDb id, the key every Stremio addon uses, and
+//!   has photos of the cast (TVmaze has them for series).
+//! - Metahub (Cinemeta's image host) has a landscape backdrop for most IMDb ids.
 //!
 //! Matches are cached (misses too, for a week) so each title is looked up once.
 
 use crate::db::Database;
 use crate::models::display;
 use crate::search::normalize;
-use crate::stremio::{encode, Meta, MetaPreview, Video};
+use crate::stremio::{encode, Meta, MetaPreview, Person, Video};
 use serde::de::DeserializeOwned;
 use serde::{Deserialize, Serialize};
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
@@ -36,6 +38,22 @@ impl Kind {
 struct Cached {
     meta: Option<Meta>,
     fetched_at: u64,
+}
+
+#[derive(Serialize, Deserialize)]
+struct CachedPeople {
+    people: Vec<Person>,
+    fetched_at: u64,
+}
+
+/// Cinemeta's landscape backdrop for an IMDb id (it may not exist for obscure titles).
+pub fn metahub_background(imdb_id: &str) -> String {
+    format!("https://images.metahub.space/background/medium/{}/img", encode(imdb_id))
+}
+
+/// A Wikimedia Commons file link (`.../Special:FilePath/Name.jpg`) as a small thumbnail.
+fn commons_thumbnail(file: &str) -> String {
+    format!("{}?width=240", file.replacen("http://", "https://", 1))
 }
 
 fn now_secs() -> u64 {
@@ -71,7 +89,8 @@ impl Metadata {
     /// The cached match, if this title was looked up before (`Some(None)`: known miss).
     pub fn cached(&self, kind: Kind, key: &str) -> Option<Option<Meta>> {
         let cached: Cached = self.db.get(&Self::cache_key(kind, key))?;
-        if cached.meta.is_none() && now_secs().saturating_sub(cached.fetched_at) > MISS_TTL_SECS {
+        let partial = cached.meta.as_ref().is_none_or(|m| m.name.is_empty());
+        if partial && now_secs().saturating_sub(cached.fetched_at) > MISS_TTL_SECS {
             return None;
         }
         Some(cached.meta)
@@ -95,13 +114,28 @@ impl Metadata {
     }
 
     async fn find(&self, kind: Kind, name: &str, year: Option<u16>, tmdb_id: Option<&str>) -> Option<Meta> {
+        let mut imdb_id = None;
         if let Some(tmdb) = tmdb_id.and_then(display::present) {
             if let Some(imdb) = self.imdb_from_tmdb(kind, tmdb).await {
                 if let Some(meta) = self.cinemeta_meta(kind, &imdb).await {
                     return Some(meta);
                 }
+                imdb_id = Some(imdb);
             }
         }
+        let meta = self.find_by_title(kind, name, year).await;
+        // Cinemeta unreachable: the IMDb id alone still finds a backdrop and cast photos.
+        meta.or_else(|| {
+            imdb_id.map(|imdb| Meta {
+                id: imdb.clone(),
+                kind: kind.as_str().into(),
+                imdb_id: imdb,
+                ..Default::default()
+            })
+        })
+    }
+
+    async fn find_by_title(&self, kind: Kind, name: &str, year: Option<u16>) -> Option<Meta> {
         let title = clean_title(name);
         if title.is_empty() {
             return None;
@@ -115,6 +149,46 @@ impl Metadata {
             return self.tvmaze(&title, year).await;
         }
         None
+    }
+
+    fn people_key(imdb_id: &str) -> String {
+        format!("people_{imdb_id}")
+    }
+
+    /// The cast photos found earlier for `imdb_id`, if it was looked up (misses for a week).
+    pub fn cached_people(&self, imdb_id: &str) -> Option<Vec<Person>> {
+        let cached: CachedPeople = self.db.get(&Self::people_key(imdb_id))?;
+        if cached.people.is_empty() && now_secs().saturating_sub(cached.fetched_at) > MISS_TTL_SECS {
+            return None;
+        }
+        Some(cached.people)
+    }
+
+    /// Cast members with a photo on Wikidata (names in English and Arabic), cached per title.
+    pub async fn people(&self, imdb_id: &str) -> Vec<Person> {
+        if let Some(people) = self.cached_people(imdb_id) {
+            return people;
+        }
+        if !imdb_id.starts_with("tt") || !imdb_id[2..].chars().all(|c| c.is_ascii_digit()) {
+            return Vec::new();
+        }
+        let query = format!(
+            "SELECT ?actor ?name ?image WHERE {{ ?film wdt:P345 \"{imdb_id}\"; wdt:P161 ?actor. \
+             ?actor wdt:P18 ?image; rdfs:label ?name. FILTER(LANG(?name) IN (\"en\", \"ar\")) }} LIMIT 300"
+        );
+        let url = format!("https://query.wikidata.org/sparql?format=json&query={}", encode(&query));
+        let Some(response) = self.get::<serde_json::Value>(&url).await else {
+            return Vec::new();
+        };
+        let people = wikidata_people(&response);
+        self.db.save(
+            &Self::people_key(imdb_id),
+            &CachedPeople {
+                people: people.clone(),
+                fetched_at: now_secs(),
+            },
+        );
+        people
     }
 
     async fn get<T: DeserializeOwned>(&self, url: &str) -> Option<T> {
@@ -172,7 +246,7 @@ impl Metadata {
 
     async fn tvmaze(&self, title: &str, year: Option<u16>) -> Option<Meta> {
         let url = format!(
-            "https://api.tvmaze.com/singlesearch/shows?q={}&embed=episodes",
+            "https://api.tvmaze.com/singlesearch/shows?q={}&embed%5B%5D=episodes&embed%5B%5D=cast",
             encode(title)
         );
         let show: TvmazeShow = self.get(&url).await?;
@@ -182,7 +256,8 @@ impl Metadata {
         }
         // Cinemeta has better artwork when TVmaze knows the IMDb id.
         if let Some(imdb) = show.externals.imdb.as_deref() {
-            if let Some(meta) = self.cinemeta_meta(Kind::Series, imdb).await {
+            if let Some(mut meta) = self.cinemeta_meta(Kind::Series, imdb).await {
+                meta.people = show.people();
                 return Some(meta);
             }
         }
@@ -306,8 +381,29 @@ struct TvmazeEpisode {
 
 #[derive(Deserialize, Default)]
 #[serde(default)]
+struct TvmazePerson {
+    name: String,
+    image: Option<TvmazeImage>,
+}
+
+#[derive(Deserialize, Default)]
+#[serde(default)]
+struct TvmazeCharacter {
+    name: String,
+}
+
+#[derive(Deserialize, Default)]
+#[serde(default)]
+struct TvmazeCast {
+    person: TvmazePerson,
+    character: TvmazeCharacter,
+}
+
+#[derive(Deserialize, Default)]
+#[serde(default)]
 struct TvmazeEmbedded {
     episodes: Vec<TvmazeEpisode>,
+    cast: Vec<TvmazeCast>,
 }
 
 #[derive(Deserialize, Default)]
@@ -327,7 +423,21 @@ struct TvmazeShow {
 }
 
 impl TvmazeShow {
+    fn people(&self) -> Vec<Person> {
+        self.embedded
+            .cast
+            .iter()
+            .map(|c| Person {
+                name: c.person.name.clone(),
+                character: c.character.name.clone(),
+                photo: c.person.image.as_ref().and_then(|i| i.medium.clone()).unwrap_or_default(),
+                ..Default::default()
+            })
+            .collect()
+    }
+
     fn into_meta(self) -> Meta {
+        let people = self.people();
         let image = self.image.unwrap_or_default();
         Meta {
             id: format!("tvmaze:{}", self.id),
@@ -356,9 +466,47 @@ impl TvmazeShow {
                     ..Default::default()
                 })
                 .collect(),
+            people,
             ..Default::default()
         }
     }
+}
+
+/// One person per Wikidata item, in the order they come, with the English label as the name.
+fn wikidata_people(response: &serde_json::Value) -> Vec<Person> {
+    let mut people: Vec<(String, Person)> = Vec::new();
+    for row in response["results"]["bindings"].as_array().into_iter().flatten() {
+        let (Some(actor), Some(name), Some(image)) = (
+            row["actor"]["value"].as_str(),
+            row["name"]["value"].as_str(),
+            row["image"]["value"].as_str(),
+        ) else {
+            continue;
+        };
+        let english = row["name"]["xml:lang"].as_str() == Some("en");
+        let index = match people.iter().position(|(id, _)| id == actor) {
+            Some(i) => i,
+            None => {
+                people.push((
+                    actor.to_string(),
+                    Person {
+                        photo: commons_thumbnail(image),
+                        ..Default::default()
+                    },
+                ));
+                people.len() - 1
+            }
+        };
+        let person = &mut people[index].1;
+        if english && !person.name.is_empty() {
+            person.other_names.push(std::mem::replace(&mut person.name, name.to_string()));
+        } else if english || person.name.is_empty() {
+            person.name = name.to_string();
+        } else {
+            person.other_names.push(name.to_string());
+        }
+    }
+    people.into_iter().map(|(_, p)| p).collect()
 }
 
 fn strip_html(html: &str) -> String {
@@ -405,6 +553,24 @@ mod tests {
         assert_eq!(pick.1, "2021");
         assert!(best_match(&results, "Something Else", None, |r| (r.0.clone(), r.1.clone())).is_none());
         assert!(best_match(&results, "الهيبة", None, |r| (r.0.clone(), r.1.clone())).is_some());
+    }
+
+    #[test]
+    fn wikidata_cast() {
+        let response = serde_json::json!({"results": {"bindings": [
+            {"actor": {"value": "Q38111"}, "name": {"xml:lang": "ar", "value": "ليوناردو دي كابريو"},
+             "image": {"value": "http://commons.wikimedia.org/wiki/Special:FilePath/Leo.jpg"}},
+            {"actor": {"value": "Q38111"}, "name": {"xml:lang": "en", "value": "Leonardo DiCaprio"},
+             "image": {"value": "http://commons.wikimedia.org/wiki/Special:FilePath/Leo.jpg"}},
+            {"actor": {"value": "Q8877"}, "name": {"xml:lang": "en", "value": "Tom Hardy"},
+             "image": {"value": "http://commons.wikimedia.org/wiki/Special:FilePath/Tom.jpg"}}
+        ]}});
+        let people = wikidata_people(&response);
+        assert_eq!(people.len(), 2);
+        assert_eq!(people[0].name, "Leonardo DiCaprio");
+        assert_eq!(people[0].other_names, vec!["ليوناردو دي كابريو".to_string()]);
+        assert_eq!(people[0].photo, "https://commons.wikimedia.org/wiki/Special:FilePath/Leo.jpg?width=240");
+        assert_eq!(people[1].name, "Tom Hardy");
     }
 
     #[test]

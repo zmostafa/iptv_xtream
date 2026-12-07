@@ -33,6 +33,13 @@ export struct Chip {
 }
 
 // download-state: 0 none, 1 queued, 2 downloading, 3 downloaded, 4 failed
+export struct CastMember {
+    name: string,
+    character: string,
+    initials: string,
+    photo: image,
+}
+
 export struct Details {
     kind: int,
     title: string,
@@ -41,6 +48,8 @@ export struct Details {
     genres: [Chip],
     plot: string,
     cast: string,
+    // Shown instead of `cast` when some of the cast have photos.
+    people: [CastMember],
     director: string,
     poster: image,
     backdrop: image,

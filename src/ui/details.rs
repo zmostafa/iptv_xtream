@@ -5,13 +5,14 @@ use super::app::{open_external, App, Route, Target};
 use super::cards::{chip_color, tint_for};
 use super::images::{self, ImageSize};
 use super::runtime;
-use super::{Chip, Details, EpisodeRow, StreamRow, Store};
+use super::{CastMember, Chip, Details, EpisodeRow, StreamRow, Store};
 use crate::db::FavoriteKind;
 use crate::downloads::DownloadState;
-use crate::metadata::Kind;
+use crate::metadata::{metahub_background, Kind};
 use crate::models::{display, Episode, Movie, MovieDetails, Series, SeriesInfo};
 use crate::player::PlayRequest;
-use crate::stremio::{Meta, Stream};
+use crate::search::normalize;
+use crate::stremio::{Meta, Person, Stream};
 use slint::{ComponentHandle, Model, ModelRc, SharedString, VecModel};
 use std::rc::{Rc, Weak};
 
@@ -55,7 +56,7 @@ fn target_key(target: &Target) -> String {
 }
 
 fn split_list(text: &str) -> Vec<String> {
-    text.split([',', '/', '|'])
+    text.split([',', '،', '/', '|'])
         .map(str::trim)
         .filter(|s| !s.is_empty())
         .map(str::to_owned)
@@ -67,6 +68,60 @@ fn imdb_id(meta: &Meta) -> Option<String> {
         .into_iter()
         .find(|id| id.starts_with("tt"))
         .map(str::to_owned)
+}
+
+/// Most cast shown on the details page.
+const CAST_LIMIT: usize = 15;
+
+/// The cast list as shown (provider or Cinemeta names, in billing order) with the photos found
+/// for them; without a name list, the people with photos.
+fn cast_with_photos<'a>(names: &[String], people: &'a [Person]) -> Vec<(String, Option<&'a Person>)> {
+    if names.is_empty() {
+        return people.iter().take(CAST_LIMIT).map(|p| (p.name.clone(), Some(p))).collect();
+    }
+    names
+        .iter()
+        .take(CAST_LIMIT)
+        .map(|name| {
+            let wanted = normalize(name);
+            let person = people
+                .iter()
+                .find(|p| std::iter::once(&p.name).chain(&p.other_names).any(|n| normalize(n) == wanted));
+            (name.clone(), person)
+        })
+        .collect()
+}
+
+/// "Bryan Cranston" → "BC".
+fn initials(name: &str) -> String {
+    name.split_whitespace()
+        .filter_map(|w| w.chars().next())
+        .take(2)
+        .flat_map(char::to_uppercase)
+        .collect()
+}
+
+/// The first backdrop that is really a backdrop: not one of the posters, and landscape once
+/// loaded (providers often send the poster as the backdrop). Empty while one is loading.
+fn pick_backdrop(candidates: &[String], posters: &[String], mut ready: impl FnMut() -> Box<dyn FnOnce()>) -> slint::Image {
+    let mut seen: Vec<&str> = Vec::new();
+    for url in candidates {
+        if url.is_empty() || seen.contains(&url.as_str()) || posters.contains(url) {
+            continue;
+        }
+        seen.push(url);
+        match images::get(url, ImageSize::Backdrop, ready()) {
+            Some(image) => {
+                let size = image.size();
+                if size.width as f32 >= size.height as f32 * 1.2 {
+                    return image;
+                }
+            }
+            None if images::failed(url, ImageSize::Backdrop) => {}
+            None => break,
+        }
+    }
+    slint::Image::default()
 }
 
 fn season_label(season: u32) -> String {
@@ -222,6 +277,7 @@ impl App {
             if let Some(state) = self.details.borrow_mut().as_mut() {
                 state.meta = cached;
             }
+            self.load_people();
             self.render_header();
             self.render_episodes();
             return;
@@ -241,6 +297,7 @@ impl App {
                     state.meta_loading = false;
                     state.meta = meta;
                 }
+                app.load_people();
                 app.render_header();
                 app.render_episodes();
             },
@@ -288,8 +345,43 @@ impl App {
                     Err(err) => log::warn!("[STREMIO] meta: {err}"),
                 }
             }
+            app.load_people();
             app.render_header();
             app.render_episodes();
+        });
+    }
+
+    /// Cast photos for the title's IMDb id, when its metadata has none of its own (TVmaze's).
+    fn load_people(self: &Rc<Self>) {
+        let (imdb, key) = {
+            let details = self.details.borrow();
+            let Some(state) = details.as_ref() else {
+                return;
+            };
+            let Some(meta) = state.meta.as_ref().filter(|m| m.people.is_empty()) else {
+                return;
+            };
+            let Some(imdb) = imdb_id(meta) else {
+                return;
+            };
+            (imdb, target_key(&state.target))
+        };
+        let set = |app: &App, people: Vec<Person>| {
+            if let Some(meta) = app.details.borrow_mut().as_mut().and_then(|s| s.meta.as_mut()) {
+                meta.people = people;
+            }
+        };
+        if let Some(people) = self.metadata.cached_people(&imdb) {
+            set(self, people);
+            return;
+        }
+        let metadata = self.metadata.clone();
+        let app = self.clone();
+        runtime::spawn(async move { metadata.people(&imdb).await }, move |people| {
+            if app.details_is(&key) && !people.is_empty() {
+                set(&app, people);
+                app.render_header();
+            }
         });
     }
 
@@ -417,15 +509,45 @@ impl App {
             .as_deref()
             .and_then(|url| images::get(url, ImageSize::Poster, rerender(self)))
             .unwrap_or_default();
-        let backdrop_image = backdrop
-            .as_deref()
-            .and_then(|url| images::get(url, ImageSize::Backdrop, rerender(self)))
-            .unwrap_or_default();
-
         let imdb = meta.and_then(imdb_id).or_else(|| match &state.target {
             Target::Stremio(p) if p.id.starts_with("tt") => Some(p.id.clone()),
             _ => None,
         });
+
+        let mut posters: Vec<String> = poster.iter().cloned().collect();
+        posters.extend(meta_str(|m| &m.poster));
+        match &state.target {
+            Target::Movie(movie) => {
+                posters.extend(movie.poster().map(str::to_owned));
+                posters.extend(state.movie.as_ref().and_then(|d| d.info.poster()).map(str::to_owned));
+            }
+            Target::Series(series) => {
+                posters.extend(series.poster().map(str::to_owned));
+                posters.extend(state.series.as_ref().and_then(|s| s.info.poster()).map(str::to_owned));
+            }
+            Target::Stremio(preview) => posters.extend(present(&preview.poster)),
+        }
+        let mut backdrops: Vec<String> = backdrop.into_iter().collect();
+        backdrops.extend(meta_str(|m| &m.background));
+        backdrops.extend(imdb.as_deref().map(metahub_background));
+        let backdrop_image = pick_backdrop(&backdrops, &posters, || Box::new(rerender(self)));
+
+        let names: Vec<String> = cast.as_deref().map(split_list).unwrap_or_default();
+        let people = meta.map(|m| m.people.as_slice()).unwrap_or_default();
+        let cast_list = cast_with_photos(&names, people);
+        let has_photos = cast_list.iter().any(|(_, p)| p.is_some_and(|p| !p.photo.is_empty()));
+        let cast_members: Vec<CastMember> = cast_list
+            .into_iter()
+            .map(|(name, person)| CastMember {
+                initials: initials(&name).into(),
+                name: name.into(),
+                character: person.map(|p| p.character.clone()).unwrap_or_default().into(),
+                photo: person
+                    .filter(|p| has_photos && !p.photo.is_empty())
+                    .and_then(|p| images::get(&p.photo, ImageSize::Face, rerender(self)))
+                    .unwrap_or_default(),
+            })
+            .collect();
         let has_stream_addons = |kind: &str| {
             imdb.as_deref()
                 .is_some_and(|id| self.addons.borrow().iter().any(|a| a.provides("stream", kind, id)))
@@ -475,6 +597,7 @@ impl App {
             genres: ModelRc::new(VecModel::from(genres)),
             plot: plot.unwrap_or_default().into(),
             cast: cast.unwrap_or_default().into(),
+            people: if has_photos { ModelRc::new(VecModel::from(cast_members)) } else { ModelRc::default() },
             director: director.unwrap_or_default().into(),
             poster: poster_image,
             backdrop: backdrop_image,
@@ -1049,5 +1172,31 @@ impl App {
         let store = ui.global::<Store>();
         store.set_sources_visible(false);
         store.set_sources(ModelRc::default());
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn cast_photos_follow_the_shown_names() {
+        let people = vec![
+            Person { name: "Aaron Paul".into(), photo: "a.jpg".into(), ..Default::default() },
+            Person {
+                name: "Bryan Cranston".into(),
+                other_names: vec!["براين كرانستون".into()],
+                photo: "b.jpg".into(),
+                ..Default::default()
+            },
+        ];
+        let names = split_list("براين كرانستون، Aaron Paul, Anna Gunn");
+        let cast = cast_with_photos(&names, &people);
+        assert_eq!(cast.len(), 3);
+        assert_eq!(cast[0].1.map(|p| p.photo.as_str()), Some("b.jpg"));
+        assert_eq!(cast[1].1.map(|p| p.photo.as_str()), Some("a.jpg"));
+        assert!(cast[2].1.is_none());
+        assert_eq!(cast_with_photos(&[], &people).len(), 2);
+        assert_eq!(initials("Bryan Cranston"), "BC");
     }
 }

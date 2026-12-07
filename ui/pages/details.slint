@@ -192,7 +192,69 @@ component Credits inherits VerticalLayout {
     spacing: 10px;
     padding-left: Theme.page-padding;
     padding-right: Theme.page-padding;
-    if Store.details.cast != "": HorizontalLayout {
+    if Store.details.people.length > 0: VerticalLayout {
+        spacing: 10px;
+        Text {
+            text: "Cast";
+            color: Theme.text-faint;
+            font-weight: 600;
+        }
+        Flickable {
+            height: 150px;
+            content-width: faces.preferred-width;
+            faces := HorizontalLayout {
+                spacing: 14px;
+                alignment: start;
+                for person in Store.details.people: VerticalLayout {
+                    width: 96px;
+                    spacing: 6px;
+                    alignment: start;
+                    HorizontalLayout {
+                        alignment: center;
+                        Rectangle {
+                            width: 84px;
+                            height: 84px;
+                            border-radius: self.width / 2;
+                            clip: true;
+                            background: Theme.surface-2;
+                            if person.photo.width == 0: Text {
+                                text: person.initials;
+                                color: Theme.text-dim;
+                                font-size: 22px;
+                                font-weight: 700;
+                                horizontal-alignment: center;
+                                vertical-alignment: center;
+                            }
+                            Image {
+                                width: 100%;
+                                height: 100%;
+                                source: person.photo;
+                                image-fit: cover;
+                            }
+                        }
+                    }
+                    Text {
+                        text: person.name;
+                        color: Theme.text;
+                        font-size: 12px;
+                        font-weight: 600;
+                        horizontal-alignment: center;
+                        wrap: word-wrap;
+                        max-height: 32px;
+                        overflow: elide;
+                    }
+                    if person.character != "": Text {
+                        text: person.character;
+                        color: Theme.text-faint;
+                        font-size: 11px;
+                        horizontal-alignment: center;
+                        overflow: elide;
+                    }
+                }
+            }
+        }
+    }
+    if Store.details.people.length == 0 && Store.details.cast != "": HorizontalLayout {
         spacing: 12px;
         Text {
             text: "Cast";

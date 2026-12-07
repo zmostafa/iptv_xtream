@@ -5,7 +5,9 @@ IPTV player for Xtream Codes providers, written in Rust with a [Slint](https://s
 - Discover page with a spotlight banner and carousels, Live TV / Movies / Series browsing with
   category lists that open instantly even with tens of thousands of titles
 - Movie and series pages that merge what the provider sends with free metadata (Cinemeta,
-  TVmaze, Wikidata; no API keys): plot, cast, genres, episode titles, plots and thumbnails
+  TVmaze, Wikidata; no API keys): plot, cast with photos, genres, episode titles, plots and
+  thumbnails, and a real landscape backdrop when the provider only has the poster
+- Images are cached resized for the screen, in at most 300 MB; the least recently used go first
 - Arabic and other right-to-left text, and search that ignores diacritics, hamza and
   taa-marbuta variants
 - Video plays inside the window (libmpv), or in an external `mpv` if you prefer; on iPad and
