@@ -145,6 +145,12 @@ static XtreamPlayerViewController *gPlayerRef;
     NSTimer *_ticker;
     NSTimer *_hideTimer;
 
+    // "Up next" card: shown in the last seconds of an episode, before the next one starts.
+    UIView *_upNextCard;
+    UILabel *_upNextCountLabel;
+    UILabel *_upNextTitleLabel;
+    int _upNextSeconds;
+
     NSString *_heading;
     NSArray<NSDictionary *> *_items;
     NSInteger _index;
@@ -160,6 +166,7 @@ static XtreamPlayerViewController *gPlayerRef;
     _items = [request[@"items"] isKindOfClass:NSArray.class] ? request[@"items"] : @[];
     _index = MAX(0, MIN([request[@"start"] integerValue], (NSInteger)_items.count - 1));
     _live = [request[@"live"] boolValue];
+    _upNextSeconds = [request[@"up_next"] intValue];
     _backdropSpec = request[@"backdrop"];
     _logoSpec = request[@"logo"];
     if (self.isViewLoaded) {
@@ -189,6 +196,7 @@ static XtreamPlayerViewController *gPlayerRef;
 
     [self buildLoadingScreen];
     [self buildControls];
+    [self buildUpNextCard];
 
     _statusLabel = [[UILabel alloc] init];
     _statusLabel.textColor = UIColor.whiteColor;
@@ -415,6 +423,66 @@ static XtreamPlayerViewController *gPlayerRef;
     _loaded = YES;
 }
 
+- (void)buildUpNextCard {
+    _upNextCard = [[UIView alloc] init];
+    _upNextCard.backgroundColor = [UIColor colorWithWhite:0 alpha:0.85];
+    _upNextCard.layer.cornerRadius = 12;
+    _upNextCard.layer.borderWidth = 1;
+    _upNextCard.layer.borderColor = [UIColor colorWithWhite:1 alpha:0.15].CGColor;
+    _upNextCard.hidden = YES;
+    _upNextCard.translatesAutoresizingMaskIntoConstraints = NO;
+    [self.view addSubview:_upNextCard];
+
+    _upNextCountLabel = [[UILabel alloc] init];
+    _upNextCountLabel.font = [UIFont systemFontOfSize:12 weight:UIFontWeightMedium];
+    _upNextCountLabel.textColor = [UIColor colorWithWhite:1 alpha:0.65];
+
+    _upNextTitleLabel = [[UILabel alloc] init];
+    _upNextTitleLabel.font = [UIFont systemFontOfSize:16 weight:UIFontWeightBold];
+    _upNextTitleLabel.textColor = UIColor.whiteColor;
+    _upNextTitleLabel.lineBreakMode = NSLineBreakByTruncatingTail;
+
+    UIButton *playNow = [UIButton buttonWithType:UIButtonTypeSystem];
+    [playNow setTitle:@"Play now" forState:UIControlStateNormal];
+    [playNow setTitleColor:UIColor.blackColor forState:UIControlStateNormal];
+    playNow.titleLabel.font = [UIFont systemFontOfSize:13 weight:UIFontWeightBold];
+    playNow.backgroundColor = UIColor.whiteColor;
+    playNow.layer.cornerRadius = 13;
+    playNow.contentEdgeInsets = UIEdgeInsetsMake(4, 14, 4, 14);
+    [playNow addTarget:self action:@selector(nextItem) forControlEvents:UIControlEventTouchUpInside];
+
+    UIStackView *stack = [[UIStackView alloc] initWithArrangedSubviews:@[_upNextCountLabel, _upNextTitleLabel, playNow]];
+    stack.axis = UILayoutConstraintAxisVertical;
+    stack.alignment = UIStackViewAlignmentLeading;
+    stack.spacing = 4;
+    stack.translatesAutoresizingMaskIntoConstraints = NO;
+    [_upNextCard addSubview:stack];
+
+    [NSLayoutConstraint activateConstraints:@[
+        [_upNextCard.trailingAnchor constraintEqualToAnchor:self.view.safeAreaLayoutGuide.trailingAnchor constant:-24],
+        [_upNextCard.bottomAnchor constraintEqualToAnchor:self.view.safeAreaLayoutGuide.bottomAnchor constant:-120],
+        [_upNextCard.widthAnchor constraintEqualToConstant:300],
+        [stack.leadingAnchor constraintEqualToAnchor:_upNextCard.leadingAnchor constant:14],
+        [stack.trailingAnchor constraintEqualToAnchor:_upNextCard.trailingAnchor constant:-14],
+        [stack.topAnchor constraintEqualToAnchor:_upNextCard.topAnchor constant:12],
+        [stack.bottomAnchor constraintEqualToAnchor:_upNextCard.bottomAnchor constant:-12],
+    ]];
+}
+
+// Shows the "up next" card with the countdown, or hides it.
+- (void)setUpNextRemaining:(double)remaining {
+    if (remaining <= 0 || _index + 1 >= (NSInteger)_items.count) {
+        _upNextCard.hidden = YES;
+        return;
+    }
+    NSDictionary *next = _items[_index + 1];
+    NSString *subtitle = [next[@"subtitle"] isKindOfClass:NSString.class] ? next[@"subtitle"] : @"";
+    NSString *title = subtitle.length > 0 ? subtitle : ([next[@"title"] isKindOfClass:NSString.class] ? next[@"title"] : @"");
+    _upNextTitleLabel.text = title.length > 0 ? title : @"Next episode";
+    _upNextCountLabel.text = [NSString stringWithFormat:@"Up next in %d s", (int)ceil(remaining)];
+    _upNextCard.hidden = NO;
+}
+
 - (void)buildControls {
     _controls = [[UIView alloc] init];
     _controls.translatesAutoresizingMaskIntoConstraints = NO;
@@ -583,6 +651,7 @@ static XtreamPlayerViewController *gPlayerRef;
     _loaded = NO;
     _lastTime = 0;
     _stalledTicks = 0;
+    _upNextCard.hidden = YES;
     [self showLoading];
     [self refreshButtons];
     [self showControls];
@@ -705,6 +774,11 @@ static XtreamPlayerViewController *gPlayerRef;
         [self hideLoading];
     }
     _lastTime = time;
+    // The card counts down the last seconds of an episode (not live, and only with a next one).
+    double remaining = (length - time) / 1000.0;
+    BOOL due = !_live && _upNextSeconds > 0 && _index + 1 < (NSInteger)_items.count && _loaded &&
+               length > 2 * _upNextSeconds * 1000 && remaining > 0 && remaining <= _upNextSeconds;
+    [self setUpNextRemaining:due ? remaining : 0];
     if (playing && CFAbsoluteTimeGetCurrent() - _reportedAt >= 10) {
         [self reportProgress:NO];
     }

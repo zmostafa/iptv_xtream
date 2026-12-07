@@ -20,6 +20,7 @@ mod sync;
 mod multiview;
 mod appearance;
 mod auto_download;
+mod up_next;
 mod recording;
 
 #[cfg(target_os = "ios")]
@@ -77,6 +78,7 @@ fn wire(app: &Rc<App>, ui: &AppWindow) {
     on!(on_autodl_toggle, |app, enabled| app.auto_download_toggle(enabled));
     on!(on_autodl_set_ahead, |app, n| app.auto_download_set_ahead(n.max(1) as usize));
     on!(on_autodl_check, |app| app.auto_download_check(true));
+    on!(on_up_next_set, |app, n| app.up_next_set(n.max(0) as u32));
     on!(on_appearance_set_accent, |app, i| app.set_accent(i.max(0) as usize));
     on!(on_appearance_set_poster, |app, i| app.set_poster_size(i.max(0) as usize));
     on!(on_guide_toggle_favorite, |app| app.guide_toggle_favorite());

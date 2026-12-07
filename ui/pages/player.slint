@@ -46,6 +46,56 @@ export component PlayerPage inherits Rectangle {
         backdrop: Store.player-backdrop;
         logo: Store.player-logo;
     }
+    // "Up next": the next episode's name and a countdown, in the corner, shortly before the end.
+    if Store.player-up-next != "" && Store.player-error == "": Rectangle {
+        x: parent.width - self.width - 40px;
+        y: parent.height - self.height - 130px;
+        width: min(parent.width * 0.32, 360px);
+        height: 92px;
+        border-radius: 12px;
+        background: #000000e0;
+        border-width: 1px;
+        border-color: #ffffff26;
+        VerticalLayout {
+            padding: 14px;
+            spacing: 4px;
+            Text {
+                text: "Up next in " + Store.player-up-next-seconds + " s";
+                color: #ffffffa6;
+                font-size: 12px;
+            }
+            Text {
+                text: Store.player-up-next;
+                color: white;
+                font-size: 16px;
+                font-weight: 700;
+                overflow: elide;
+            }
+            Rectangle {
+                height: 4px;
+            }
+            HorizontalLayout {
+                alignment: end;
+                Rectangle {
+                    height: 26px;
+                    width: 96px;
+                    border-radius: 13px;
+                    background: #ffffff;
+                    Text {
+                        text: "Play now";
+                        color: black;
+                        font-size: 12px;
+                        font-weight: 700;
+                    }
+                    TouchArea {
+                        clicked => {
+                            Store.player-next();
+                        }
+                    }
+                }
+            }
+        }
+    }
     if Store.player-error != "": Text {
         x: 40px;
         width: parent.width - 80px;

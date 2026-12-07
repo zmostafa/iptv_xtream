@@ -47,6 +47,7 @@ const GLOBAL_PREFIXES: &[&str] = &[
     "stremio_addons",
     "sync_",
     "auto_download",
+    "up_next_",
 ];
 
 /// Per-profile keys that "continue watching" sync carries between devices.

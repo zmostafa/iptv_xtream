@@ -409,6 +409,25 @@ export component SettingsPage inherits Rectangle {
                     }
                 }
                 Panel {
+                    title: "Next episode";
+                    HorizontalLayout {
+                        spacing: 8px;
+                        alignment: start;
+                        Text {
+                            text: "Show the card this long before the end";
+                            color: Theme.text-dim;
+                            vertical-alignment: center;
+                        }
+                        for seconds in [0, 5, 10, 20, 30]: PillButton {
+                            text: seconds == 0 ? "Off" : seconds + " s";
+                            active: seconds == Store.up-next-seconds;
+                            clicked => {
+                                Store.up-next-set(seconds);
+                            }
+                        }
+                    }
+                }
+                Panel {
                     title: "Automatic downloads";
                     HorizontalLayout {
                         spacing: 12px;

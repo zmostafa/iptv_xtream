@@ -320,6 +320,24 @@ impl Player {
             store.set_player_has_next(status.playlist_pos + 1 < status.playlist_count);
             store.set_player_has_previous(status.playlist_pos > 0);
 
+            // "Up next": the card counts down the last seconds of an episode; mpv starts the next
+            // one when this one ends.
+            let up_next = request.as_ref().filter(|r| !r.live && !r.multiview).and_then(|r| {
+                if status.playlist_pos + 1 >= status.playlist_count {
+                    return None;
+                }
+                let remaining = crate::player::up_next_remaining(status.position, status.duration, crate::player::up_next_seconds())?;
+                Some((remaining, r.up_next_label(status.playlist_pos + 1)))
+            });
+            match up_next {
+                Some((remaining, label)) => {
+                    store.set_player_up_next(label.into());
+                    store.set_player_up_next_seconds(remaining.ceil() as i32);
+                }
+                None if !store.get_player_up_next().is_empty() => store.set_player_up_next("".into()),
+                None => {}
+            }
+
             if let Some(request) = request.as_ref() {
                 if status.playlist_pos != self.watched_pos.get() && status.playlist_pos >= 0 {
                     self.watched_pos.set(status.playlist_pos);

@@ -80,6 +80,18 @@ impl PlayRequest {
         usize::try_from(playlist_pos).ok().and_then(|i| self.items.get(i))
     }
 
+    /// The name of the item at `playlist_pos` in the "up next" card.
+    pub fn up_next_label(&self, playlist_pos: i64) -> String {
+        let label = self.episode_label(playlist_pos);
+        if !label.is_empty() {
+            return label;
+        }
+        self.current_item(playlist_pos)
+            .map(|item| item.title.trim().to_string())
+            .filter(|title| !title.is_empty())
+            .unwrap_or_else(|| "Next episode".to_string())
+    }
+
     /// The line shown under the title on the loading screen: the episode ("S01E04 · Title").
     /// Empty for movies and channels, whose item is named like the request.
     pub fn episode_label(&self, playlist_pos: i64) -> String {
@@ -107,6 +119,32 @@ pub struct PlaybackStatus {
     pub finished: bool,
 }
 
+/// Settings key of the "up next" lead time (seconds before the end; 0 turns the card off).
+pub const UP_NEXT_KEY: &str = "up_next_seconds";
+pub const UP_NEXT_DEFAULT: u32 = 10;
+pub const UP_NEXT_MAX: u32 = 60;
+static UP_NEXT: std::sync::atomic::AtomicU32 = std::sync::atomic::AtomicU32::new(UP_NEXT_DEFAULT);
+
+/// Seconds before the end of an episode when the "up next" card appears (0: never).
+pub fn up_next_seconds() -> u32 {
+    UP_NEXT.load(std::sync::atomic::Ordering::Relaxed)
+}
+
+pub fn set_up_next_seconds(seconds: u32) {
+    UP_NEXT.store(seconds.min(UP_NEXT_MAX), std::sync::atomic::Ordering::Relaxed);
+}
+
+/// The seconds left when the "up next" card should show, if it should: within `lead` seconds of
+/// the end. Items shorter than twice the lead never show it.
+pub fn up_next_remaining(position: f64, duration: f64, lead: u32) -> Option<f64> {
+    let lead = lead as f64;
+    if lead <= 0.0 || duration <= lead * 2.0 {
+        return None;
+    }
+    let remaining = duration - position;
+    (remaining > 0.0 && remaining <= lead).then_some(remaining)
+}
+
 pub fn format_time(seconds: f64) -> String {
     let total = seconds.max(0.0) as u64;
     let (h, m, s) = (total / 3600, (total / 60) % 60, total % 60);
@@ -120,6 +158,23 @@ pub fn format_time(seconds: f64) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn up_next_card_timing() {
+        // 10 s lead on a 25 min episode: the card shows for the last 10 seconds only.
+        assert_eq!(up_next_remaining(1000.0, 1500.0, 10), None);
+        assert_eq!(up_next_remaining(1489.0, 1500.0, 10), None);
+        assert_eq!(up_next_remaining(1490.0, 1500.0, 10), Some(10.0));
+        assert_eq!(up_next_remaining(1495.0, 1500.0, 10), Some(5.0));
+        assert_eq!(up_next_remaining(1500.0, 1500.0, 10), None);
+        // Off, and clips too short for a card.
+        assert_eq!(up_next_remaining(1495.0, 1500.0, 0), None);
+        assert_eq!(up_next_remaining(15.0, 20.0, 10), None);
+        // The setting is capped.
+        set_up_next_seconds(500);
+        assert_eq!(up_next_seconds(), UP_NEXT_MAX);
+        set_up_next_seconds(UP_NEXT_DEFAULT);
+    }
 
     #[test]
     fn episode_labels() {

@@ -176,6 +176,7 @@ impl App {
     }
 
     pub fn start(self: &Rc<Self>) {
+        crate::player::set_up_next_seconds(self.db.get(crate::player::UP_NEXT_KEY).unwrap_or(crate::player::UP_NEXT_DEFAULT));
         self.apply_parental_filter();
         let ui = self.ui();
         let store = ui.global::<Store>();

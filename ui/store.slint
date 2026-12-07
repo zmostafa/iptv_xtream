@@ -172,6 +172,10 @@ export global Store {
     callback autodl-set-ahead(int);
     callback autodl-check();
 
+    // Up next: seconds before the end of an episode when the next one's card shows (0: off).
+    in property <int> up-next-seconds;
+    callback up-next-set(int);
+
     // Sync across devices
     in property <bool> sync-enabled;
     in property <bool> sync-busy;
@@ -211,6 +215,9 @@ export global Store {
     in property <image> video-frame;
     in property <string> player-title;
     in property <string> player-subtitle;
+    // "Up next" card: the next episode's name while it shows (empty: hidden), and the countdown.
+    in property <string> player-up-next;
+    in property <int> player-up-next-seconds;
     in property <bool> player-paused;
     in property <bool> player-buffering;
     // Loading screen: until the first frame, the blurred backdrop with the logo or title, the

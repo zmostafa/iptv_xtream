@@ -36,6 +36,7 @@ pub fn play(request: &PlayRequest) -> Result<(), String> {
         "backdrop": image(&request.artwork.backdrop, crate::ui::ImageSize::Backdrop),
         "logo": image(&request.artwork.logo, crate::ui::ImageSize::Title),
         "live": request.live,
+        "up_next": crate::player::up_next_seconds(),
         "start": request.start,
         "multiview": request.multiview,
         "items": items,
