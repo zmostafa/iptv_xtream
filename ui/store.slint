@@ -213,10 +213,12 @@ export global Store {
     in property <string> player-subtitle;
     in property <bool> player-paused;
     in property <bool> player-buffering;
-    // Loading screen: until the first frame, the backdrop (dimmed) with the logo or title pulsing.
+    // Loading screen: until the first frame, the blurred backdrop with the logo or title, the
+    // episode line and a loader; the same (over the picture) when playback stalls.
     in property <bool> player-loaded;
     in property <image> player-backdrop;
     in property <image> player-logo;
+    in property <string> player-episode;
     in property <bool> player-live;
     in property <bool> player-muted;
     in property <bool> player-has-next;

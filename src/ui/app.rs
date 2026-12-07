@@ -578,6 +578,7 @@ impl App {
         let store = ui.global::<Store>();
         store.set_player_title(request.title.clone().into());
         store.set_player_loaded(false);
+        store.set_player_episode(request.episode_label(request.start as i64).into());
         store.set_player_backdrop(Default::default());
         store.set_player_logo(Default::default());
         #[cfg(not(target_os = "ios"))]
@@ -585,7 +586,7 @@ impl App {
             let weak = self.ui.clone();
             if !request.artwork.backdrop.is_empty() {
                 let weak = weak.clone();
-                images::with(&request.artwork.backdrop, ImageSize::Backdrop, move |image| {
+                images::with(&request.artwork.backdrop, ImageSize::Blur, move |image| {
                     if let Some(ui) = weak.upgrade() {
                         ui.global::<Store>().set_player_backdrop(image);
                     }

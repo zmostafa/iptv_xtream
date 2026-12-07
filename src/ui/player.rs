@@ -329,6 +329,7 @@ impl Player {
                         }
                         let subtitle = if request.items.len() > 1 { item.title.clone() } else { String::new() };
                         store.set_player_subtitle(subtitle.into());
+                        store.set_player_episode(request.episode_label(status.playlist_pos).into());
                     }
                 }
                 if !request.live && status.has_video && status.duration > 0.0 {

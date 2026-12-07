@@ -17,7 +17,15 @@ pub fn play(request: &PlayRequest) -> Result<(), String> {
     let items: Vec<_> = request
         .items
         .iter()
-        .map(|item| serde_json::json!({ "url": item.url, "title": item.title, "resume": item.resume }))
+        .enumerate()
+        .map(|(i, item)| {
+            serde_json::json!({
+                "url": item.url,
+                "title": item.title,
+                "subtitle": request.episode_label(i as i64),
+                "resume": item.resume,
+            })
+        })
         .collect();
     let image = |url: &str, size| {
         let file = crate::ui::cached_image_file(url, size).map(|p| p.to_string_lossy().into_owned());

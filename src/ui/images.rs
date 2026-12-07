@@ -25,6 +25,9 @@ pub enum ImageSize {
     Face,
     /// Title logos on the player's loading screen.
     Title,
+    /// The loading screen's background: a small, blurred copy of the backdrop (stretched to the
+    /// screen it stays soft).
+    Blur,
 }
 
 impl ImageSize {
@@ -36,6 +39,7 @@ impl ImageSize {
             ImageSize::Backdrop => 1600,
             ImageSize::Face => 200,
             ImageSize::Title => 800,
+            ImageSize::Blur => 192,
         }
     }
 }
@@ -148,7 +152,7 @@ fn load(url: String, size: ImageSize, key: String) {
     runtime::spawn(
         async move {
             if let Some(bytes) = cache.load_image(&key_for_disk) {
-                if let Ok(Ok(buffer)) = tokio::task::spawn_blocking(move || decode(&bytes, size.max_side())).await {
+                if let Ok(Ok(buffer)) = tokio::task::spawn_blocking(move || decode(&bytes, size)).await {
                     return Ok(buffer);
                 }
             }
@@ -161,7 +165,7 @@ fn load(url: String, size: ImageSize, key: String) {
                 .map_err(|e| e.to_string())?
             };
             tokio::task::spawn_blocking(move || {
-                let (buffer, stored) = shrink(&bytes, size.max_side())?;
+                let (buffer, stored) = shrink(&bytes, size)?;
                 cache.save_image(&key_for_disk, stored.as_deref().unwrap_or(&bytes));
                 Ok(buffer)
             })
@@ -172,9 +176,19 @@ fn load(url: String, size: ImageSize, key: String) {
     );
 }
 
-fn decode(bytes: &[u8], max_side: u32) -> Result<SharedPixelBuffer<Rgba8Pixel>, String> {
+fn decode(bytes: &[u8], size: ImageSize) -> Result<SharedPixelBuffer<Rgba8Pixel>, String> {
     let image = image::load_from_memory(bytes).map_err(|e| e.to_string())?;
-    Ok(to_buffer(fit(image, max_side)))
+    Ok(to_buffer(display(fit(image, size.max_side()), size)))
+}
+
+/// What is shown for a stored image: the image, blurred for [`ImageSize::Blur`] (the disk cache
+/// keeps the unblurred small copy).
+fn display(image: image::DynamicImage, size: ImageSize) -> image::DynamicImage {
+    if size == ImageSize::Blur {
+        image::DynamicImage::ImageRgba8(image::imageops::blur(&image.to_rgba8(), 5.0))
+    } else {
+        image
+    }
 }
 
 fn fit(image: image::DynamicImage, max_side: u32) -> image::DynamicImage {
@@ -192,10 +206,11 @@ fn to_buffer(image: image::DynamicImage) -> SharedPixelBuffer<Rgba8Pixel> {
 
 /// Decodes a download for display and, when it was larger than shown, re-encodes the resized
 /// image for the disk cache (`None`: store the original, it is already small).
-fn shrink(bytes: &[u8], max_side: u32) -> Result<(SharedPixelBuffer<Rgba8Pixel>, Option<Vec<u8>>), String> {
+fn shrink(bytes: &[u8], size: ImageSize) -> Result<(SharedPixelBuffer<Rgba8Pixel>, Option<Vec<u8>>), String> {
+    let max_side = size.max_side();
     let image = image::load_from_memory(bytes).map_err(|e| e.to_string())?;
     if image.width().max(image.height()) <= max_side {
-        return Ok((to_buffer(image), None));
+        return Ok((to_buffer(display(image, size)), None));
     }
     let image = fit(image, max_side);
     let rgba = image.to_rgba8();
@@ -212,7 +227,11 @@ fn shrink(bytes: &[u8], max_side: u32) -> Result<(SharedPixelBuffer<Rgba8Pixel>,
         let rgb = image::DynamicImage::ImageRgba8(rgba.clone()).to_rgb8();
         image::codecs::jpeg::JpegEncoder::new_with_quality(&mut encoded, 85).encode_image(&rgb)
     };
-    let buffer = SharedPixelBuffer::clone_from_slice(rgba.as_raw(), rgba.width(), rgba.height());
+    let buffer = if size == ImageSize::Blur {
+        to_buffer(display(image::DynamicImage::ImageRgba8(rgba.clone()), size))
+    } else {
+        SharedPixelBuffer::clone_from_slice(rgba.as_raw(), rgba.width(), rgba.height())
+    };
     Ok((buffer, written.ok().filter(|()| encoded.len() < bytes.len()).map(|()| encoded)))
 }
 

@@ -79,6 +79,17 @@ impl PlayRequest {
     pub fn current_item(&self, playlist_pos: i64) -> Option<&PlayItem> {
         usize::try_from(playlist_pos).ok().and_then(|i| self.items.get(i))
     }
+
+    /// The line shown under the title on the loading screen: the episode ("S01E04 · Title").
+    /// Empty for movies and channels, whose item is named like the request.
+    pub fn episode_label(&self, playlist_pos: i64) -> String {
+        match self.current_item(playlist_pos) {
+            Some(item) if !self.live && !self.multiview && item.title.trim() != self.title.trim() => {
+                item.title.trim().to_string()
+            }
+            _ => String::new(),
+        }
+    }
 }
 
 #[derive(Clone, Debug, Default)]
@@ -109,6 +120,25 @@ pub fn format_time(seconds: f64) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn episode_labels() {
+        let movie = PlayRequest::single("Heat", "http://x/1.mkv", Some(1), false);
+        assert_eq!(movie.episode_label(0), "");
+        let mut series = PlayRequest::single("Friends", "http://x/1.mkv", Some(1), false);
+        series.items[0].title = "S01E04 · The One with George Stephanopoulos".into();
+        series.items.push(PlayItem {
+            url: "http://x/2.mkv".into(),
+            title: "S01E05 · The One with the East German Laundry Detergent".into(),
+            watch_id: Some(2),
+            resume: 0.0,
+        });
+        assert_eq!(series.episode_label(0), "S01E04 · The One with George Stephanopoulos");
+        assert_eq!(series.episode_label(1), "S01E05 · The One with the East German Laundry Detergent");
+        assert_eq!(series.episode_label(9), "");
+        series.live = true;
+        assert_eq!(series.episode_label(0), "");
+    }
 
     #[test]
     fn multiview_graphs() {

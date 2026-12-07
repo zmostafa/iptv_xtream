@@ -64,6 +64,42 @@ static UILabel *TimeLabel(void) {
     return label;
 }
 
+// Text with letter spacing and centred (UILabel can't space plain text).
+static NSAttributedString *Spaced(NSString *text, UIFont *font, UIColor *color, CGFloat kern) {
+    NSMutableParagraphStyle *paragraph = [[NSMutableParagraphStyle alloc] init];
+    paragraph.alignment = NSTextAlignmentCenter;
+    paragraph.lineBreakMode = NSLineBreakByWordWrapping;
+    return [[NSAttributedString alloc] initWithString:text ?: @""
+                                           attributes:@{NSFontAttributeName: font,
+                                                        NSForegroundColorAttributeName: color,
+                                                        NSKernAttributeName: @(kern),
+                                                        NSParagraphStyleAttributeName: paragraph}];
+}
+
+// A dark radial vignette: clear in the middle, darker toward the corners.
+@interface XtreamVignetteView : UIView
+@end
+
+@implementation XtreamVignetteView
++ (Class)layerClass {
+    return CAGradientLayer.class;
+}
+
+- (instancetype)initWithFrame:(CGRect)frame {
+    if ((self = [super initWithFrame:frame])) {
+        self.userInteractionEnabled = NO;
+        CAGradientLayer *gradient = (CAGradientLayer *)self.layer;
+        gradient.type = kCAGradientLayerRadial;
+        gradient.colors = @[(id)UIColor.clearColor.CGColor, (id)UIColor.clearColor.CGColor,
+                            (id)[UIColor colorWithWhite:0 alpha:0.72].CGColor];
+        gradient.locations = @[@0, @0.35, @1];
+        gradient.startPoint = CGPointMake(0.5, 0.5);
+        gradient.endPoint = CGPointMake(1, 1);
+    }
+    return self;
+}
+@end
+
 @interface XtreamPlayerViewController : UIViewController <VLCMediaPlayerDelegate>
 - (void)loadRequest:(NSDictionary *)request;
 - (void)closePlayer;
@@ -87,13 +123,20 @@ static XtreamPlayerViewController *gPlayerRef;
     UIButton *_forwardButton;
     UIButton *_previousButton;
     UIButton *_nextButton;
-    // Loading screen (as in Stremio): the backdrop, dimmed, until the first frame, and the logo
-    // (or the title) pulsing while the video opens or buffers.
+    // Loading screen (as in Stremio): the blurred backdrop until the first frame (the dimmed
+    // picture when playback stalls later), with the logo or title, episode line, loader and status.
     UIImageView *_artworkView;
     UIView *_loadingView;
     UIImageView *_logoView;
     UILabel *_loadingTitle;
+    UIView *_backdropGroup;
+    UIView *_stallScrim;
+    UILabel *_episodeLabel;
+    UILabel *_statusText;
+    UIView *_loaderRing;
+    UIView *_loaderDot;
     BOOL _loadingVisible;
+    BOOL _coversShown;
     BOOL _loaded;
     int _lastTime;
     int _stalledTicks;
@@ -166,50 +209,102 @@ static XtreamPlayerViewController *gPlayerRef;
 }
 
 - (void)buildLoadingScreen {
-    _artworkView = [[UIImageView alloc] initWithFrame:self.view.bounds];
-    _artworkView.autoresizingMask = UIViewAutoresizingFlexibleWidth | UIViewAutoresizingFlexibleHeight;
-    _artworkView.contentMode = UIViewContentModeScaleAspectFill;
-    _artworkView.clipsToBounds = YES;
-    _artworkView.alpha = 0.6;
-    _artworkView.userInteractionEnabled = NO;
-    [self.view addSubview:_artworkView];
-
+    UIColor *white = UIColor.whiteColor;
     _loadingView = [[UIView alloc] initWithFrame:self.view.bounds];
     _loadingView.autoresizingMask = UIViewAutoresizingFlexibleWidth | UIViewAutoresizingFlexibleHeight;
+    // Taps go through to the video, which shows the controls (the back button must stay reachable).
     _loadingView.userInteractionEnabled = NO;
+    _loadingView.alpha = 0;
     _loadingView.hidden = YES;
     [self.view addSubview:_loadingView];
 
+    // Backdrop, blurred and darkened, stretched 10% past the edges so no blurred edge shows.
+    _backdropGroup = [[UIView alloc] initWithFrame:_loadingView.bounds];
+    _backdropGroup.autoresizingMask = UIViewAutoresizingFlexibleWidth | UIViewAutoresizingFlexibleHeight;
+    _backdropGroup.backgroundColor = [UIColor colorWithRed:0.043 green:0.043 blue:0.059 alpha:1];
+    _backdropGroup.clipsToBounds = YES;
+    [_loadingView addSubview:_backdropGroup];
+    _artworkView = [[UIImageView alloc] init];
+    _artworkView.contentMode = UIViewContentModeScaleAspectFill;
+    _artworkView.translatesAutoresizingMaskIntoConstraints = NO;
+    [_backdropGroup addSubview:_artworkView];
+    [NSLayoutConstraint activateConstraints:@[
+        [_artworkView.centerXAnchor constraintEqualToAnchor:_backdropGroup.centerXAnchor],
+        [_artworkView.centerYAnchor constraintEqualToAnchor:_backdropGroup.centerYAnchor],
+        [_artworkView.widthAnchor constraintEqualToAnchor:_backdropGroup.widthAnchor multiplier:1.1],
+        [_artworkView.heightAnchor constraintEqualToAnchor:_backdropGroup.heightAnchor multiplier:1.1],
+    ]];
+    UIVisualEffectView *blur = [[UIVisualEffectView alloc] initWithEffect:[UIBlurEffect effectWithStyle:UIBlurEffectStyleDark]];
+    blur.frame = _backdropGroup.bounds;
+    blur.autoresizingMask = UIViewAutoresizingFlexibleWidth | UIViewAutoresizingFlexibleHeight;
+    [_backdropGroup addSubview:blur];
+    UIView *darken = [[UIView alloc] initWithFrame:_backdropGroup.bounds];
+    darken.autoresizingMask = UIViewAutoresizingFlexibleWidth | UIViewAutoresizingFlexibleHeight;
+    darken.backgroundColor = [UIColor colorWithWhite:0 alpha:0.4];
+    [_backdropGroup addSubview:darken];
+
+    // Over the picture, a stall only dims it.
+    _stallScrim = [[UIView alloc] initWithFrame:_loadingView.bounds];
+    _stallScrim.autoresizingMask = UIViewAutoresizingFlexibleWidth | UIViewAutoresizingFlexibleHeight;
+    _stallScrim.backgroundColor = [UIColor colorWithWhite:0 alpha:0.52];
+    _stallScrim.alpha = 0;
+    [_loadingView addSubview:_stallScrim];
+
+    XtreamVignetteView *vignette = [[XtreamVignetteView alloc] initWithFrame:_loadingView.bounds];
+    vignette.autoresizingMask = UIViewAutoresizingFlexibleWidth | UIViewAutoresizingFlexibleHeight;
+    [_loadingView addSubview:vignette];
+
+    // Centrepiece: logo or title, episode line, loader, status.
     _logoView = [[UIImageView alloc] init];
     _logoView.contentMode = UIViewContentModeScaleAspectFit;
     _logoView.translatesAutoresizingMaskIntoConstraints = NO;
-    [_loadingView addSubview:_logoView];
 
     _loadingTitle = [[UILabel alloc] init];
-    _loadingTitle.textColor = UIColor.whiteColor;
-    _loadingTitle.font = [UIFont systemFontOfSize:40 weight:UIFontWeightHeavy];
-    _loadingTitle.textAlignment = NSTextAlignmentCenter;
     _loadingTitle.numberOfLines = 3;
     _loadingTitle.adjustsFontSizeToFitWidth = YES;
     _loadingTitle.minimumScaleFactor = 0.6;
     _loadingTitle.translatesAutoresizingMaskIntoConstraints = NO;
-    [_loadingView addSubview:_loadingTitle];
 
-    NSLayoutConstraint *logoWidth = [_logoView.widthAnchor constraintEqualToAnchor:_loadingView.widthAnchor multiplier:0.42];
-    NSLayoutConstraint *logoHeight = [_logoView.heightAnchor constraintEqualToAnchor:_loadingView.heightAnchor multiplier:0.24];
+    _episodeLabel = [[UILabel alloc] init];
+    _episodeLabel.numberOfLines = 2;
+    _episodeLabel.hidden = YES;
+    _episodeLabel.translatesAutoresizingMaskIntoConstraints = NO;
+
+    UIView *loader = [[UIView alloc] init];
+    loader.translatesAutoresizingMaskIntoConstraints = NO;
+    _loaderRing = [[UIView alloc] initWithFrame:CGRectMake(12, 12, 40, 40)];
+    _loaderRing.layer.cornerRadius = 20;
+    _loaderRing.layer.borderWidth = 2;
+    _loaderRing.layer.borderColor = [white colorWithAlphaComponent:0.9].CGColor;
+    [loader addSubview:_loaderRing];
+    _loaderDot = [[UIView alloc] initWithFrame:CGRectMake(26, 26, 12, 12)];
+    _loaderDot.layer.cornerRadius = 6;
+    _loaderDot.backgroundColor = white;
+    [loader addSubview:_loaderDot];
+
+    _statusText = [[UILabel alloc] init];
+    _statusText.translatesAutoresizingMaskIntoConstraints = NO;
+
+    UIStackView *stack = [[UIStackView alloc] initWithArrangedSubviews:@[_logoView, _loadingTitle, _episodeLabel, loader, _statusText]];
+    stack.axis = UILayoutConstraintAxisVertical;
+    stack.alignment = UIStackViewAlignmentCenter;
+    stack.spacing = 14;
+    stack.translatesAutoresizingMaskIntoConstraints = NO;
+    [_loadingView addSubview:stack];
+
+    NSLayoutConstraint *logoWidth = [_logoView.widthAnchor constraintEqualToConstant:360];
     logoWidth.priority = UILayoutPriorityDefaultHigh;
-    logoHeight.priority = UILayoutPriorityDefaultHigh;
     [NSLayoutConstraint activateConstraints:@[
-        [_logoView.centerXAnchor constraintEqualToAnchor:_loadingView.centerXAnchor],
-        [_logoView.centerYAnchor constraintEqualToAnchor:_loadingView.centerYAnchor],
+        [stack.centerXAnchor constraintEqualToAnchor:_loadingView.centerXAnchor],
+        [stack.centerYAnchor constraintEqualToAnchor:_loadingView.centerYAnchor],
+        [stack.widthAnchor constraintLessThanOrEqualToAnchor:_loadingView.widthAnchor multiplier:0.8],
+        [_logoView.heightAnchor constraintEqualToConstant:80],
         logoWidth,
-        logoHeight,
-        [_logoView.widthAnchor constraintLessThanOrEqualToConstant:560],
-        [_logoView.heightAnchor constraintLessThanOrEqualToConstant:220],
-        [_loadingTitle.centerXAnchor constraintEqualToAnchor:_loadingView.centerXAnchor],
-        [_loadingTitle.centerYAnchor constraintEqualToAnchor:_loadingView.centerYAnchor],
-        [_loadingTitle.widthAnchor constraintLessThanOrEqualToAnchor:_loadingView.widthAnchor multiplier:0.7],
+        [_logoView.widthAnchor constraintLessThanOrEqualToAnchor:_loadingView.widthAnchor multiplier:0.8],
         [_loadingTitle.widthAnchor constraintLessThanOrEqualToConstant:900],
+        [_episodeLabel.widthAnchor constraintLessThanOrEqualToConstant:900],
+        [loader.widthAnchor constraintEqualToConstant:64],
+        [loader.heightAnchor constraintEqualToConstant:64],
     ]];
 }
 
@@ -219,7 +314,7 @@ static XtreamPlayerViewController *gPlayerRef;
     _logoView.image = nil;
     _logoView.hidden = YES;
     _loadingTitle.hidden = NO;
-    _loadingTitle.text = _heading;
+    _loadingTitle.attributedText = Spaced(_heading, [UIFont systemFontOfSize:32 weight:UIFontWeightBold], UIColor.whiteColor, 1.6);
     __weak XtreamPlayerViewController *weakSelf = self;
     id backdrop = _backdropSpec;
     id logo = _logoSpec;
@@ -239,34 +334,85 @@ static XtreamPlayerViewController *gPlayerRef;
     });
 }
 
+// Fades the loading screen in: over the blurred backdrop until the first frame, over the dimmed
+// picture when playback stalls later.
 - (void)showLoading {
-    _artworkView.hidden = _loaded;
+    BOOL covers = !_loaded;
+    if (_loadingVisible && _coversShown == covers) {
+        return;
+    }
+    _coversShown = covers;
+    _statusText.attributedText = Spaced(covers ? @"Loading stream…" : @"Buffering…",
+                                        [UIFont systemFontOfSize:12 weight:UIFontWeightMedium],
+                                        [UIColor colorWithWhite:1 alpha:0.55], 0.6);
+    UIViewAnimationOptions options = UIViewAnimationOptionBeginFromCurrentState | UIViewAnimationOptionCurveEaseInOut;
+    [UIView animateWithDuration:0.3 delay:0 options:options animations:^{
+        self->_backdropGroup.alpha = covers ? 1 : 0;
+        self->_stallScrim.alpha = covers ? 0 : 1;
+    } completion:nil];
     if (_loadingVisible) {
         return;
     }
     _loadingVisible = YES;
     _loadingView.hidden = NO;
-    _loadingView.alpha = 1;
-    // Only the title and logo flash (the backdrop is a separate view and stays put).
-    [UIView animateWithDuration:0.6
-                          delay:0
-                        options:UIViewAnimationOptionRepeat | UIViewAnimationOptionAutoreverse |
-                                UIViewAnimationOptionCurveEaseInOut | UIViewAnimationOptionAllowUserInteraction
-                     animations:^{ self->_loadingView.alpha = 0.2; }
-                     completion:nil];
+    [self startLoaderAnimations];
+    [UIView animateWithDuration:0.3 delay:0 options:options animations:^{ self->_loadingView.alpha = 1; } completion:nil];
 }
 
 - (void)hideLoading {
+    if (!_loadingVisible) {
+        return;
+    }
     _loadingVisible = NO;
-    [_loadingView.layer removeAllAnimations];
-    _loadingView.hidden = YES;
-    _artworkView.hidden = _loaded;
+    UIViewAnimationOptions options = UIViewAnimationOptionBeginFromCurrentState | UIViewAnimationOptionCurveEaseInOut;
+    [UIView animateWithDuration:0.3 delay:0 options:options animations:^{ self->_loadingView.alpha = 0; } completion:^(BOOL finished) {
+        if (!self->_loadingVisible) {
+            self->_loadingView.hidden = YES;
+            [self stopLoaderAnimations];
+        }
+    }];
 }
 
-// The first frame is on screen: the backdrop goes, the logo stays only while buffering.
+// The title (or logo) flashes, the ring grows and fades around the dot, like Stremio's loader.
+- (void)startLoaderAnimations {
+    CABasicAnimation *(^pulse)(float, float, CFTimeInterval) = ^CABasicAnimation *(float from, float to, CFTimeInterval duration) {
+        CABasicAnimation *a = [CABasicAnimation animationWithKeyPath:@"opacity"];
+        a.fromValue = @(from);
+        a.toValue = @(to);
+        a.duration = duration;
+        a.autoreverses = YES;
+        a.repeatCount = HUGE_VALF;
+        a.timingFunction = [CAMediaTimingFunction functionWithName:kCAMediaTimingFunctionEaseInEaseOut];
+        return a;
+    };
+    [_logoView.layer addAnimation:pulse(1, 0.4, 0.8) forKey:@"flash"];
+    [_loadingTitle.layer addAnimation:pulse(1, 0.4, 0.8) forKey:@"flash"];
+    [_loaderDot.layer addAnimation:pulse(1, 0.55, 0.7) forKey:@"flash"];
+
+    CABasicAnimation *grow = [CABasicAnimation animationWithKeyPath:@"transform.scale"];
+    grow.fromValue = @0.55;
+    grow.toValue = @1.5;
+    CABasicAnimation *fade = [CABasicAnimation animationWithKeyPath:@"opacity"];
+    fade.fromValue = @0.9;
+    fade.toValue = @0;
+    CAAnimationGroup *ring = [CAAnimationGroup animation];
+    ring.animations = @[grow, fade];
+    ring.duration = 1.4;
+    ring.repeatCount = HUGE_VALF;
+    ring.timingFunction = [CAMediaTimingFunction functionWithName:kCAMediaTimingFunctionEaseOut];
+    [_loaderRing.layer addAnimation:ring forKey:@"ring"];
+}
+
+- (void)stopLoaderAnimations {
+    [_logoView.layer removeAllAnimations];
+    [_loadingTitle.layer removeAllAnimations];
+    [_loaderDot.layer removeAllAnimations];
+    [_loaderRing.layer removeAllAnimations];
+}
+
+// The first frame is on screen; the loading screen fades out (see tick).
 - (void)markLoaded {
     _loaded = YES;
-    _artworkView.hidden = YES;
 }
 
 - (void)buildControls {
@@ -414,6 +560,10 @@ static XtreamPlayerViewController *gPlayerRef;
     }
     _statusLabel.text = @"";
     _titleLabel.text = _items.count > 1 && [item[@"title"] length] > 0 ? item[@"title"] : _heading;
+    NSString *episode = [item[@"subtitle"] isKindOfClass:NSString.class] ? item[@"subtitle"] : @"";
+    _episodeLabel.attributedText = Spaced(episode, [UIFont systemFontOfSize:17 weight:UIFontWeightMedium],
+                                          [UIColor colorWithWhite:1 alpha:0.65], 0);
+    _episodeLabel.hidden = episode.length == 0;
 #ifdef DEBUG
     VLCLibrary.sharedLibrary.debugLogging = YES;
     VLCLibrary.sharedLibrary.debugLoggingLevel = 3;

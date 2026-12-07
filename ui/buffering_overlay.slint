@@ -1,0 +1,123 @@
+// Stremio-style overlay for a video that is opening or buffering.
+//
+// Fills its parent. While `buffering` it shows, centred: the title's logo (or its name), the
+// episode line, a pulsing loader and a status line. Before the first frame (`covers-video`) the
+// background is the title's blurred, darkened backdrop under a vignette; once the picture is up
+// and playback only stalls, the picture stays visible, dimmed. It fades in and out (300 ms)
+// instead of appearing and disappearing.
+export component BufferingOverlay inherits Rectangle {
+    in property <bool> buffering;
+    in property <bool> covers-video;
+    in property <string> title;
+    in property <string> subtitle;
+    in property <string> status;
+    // A pre-blurred copy of the backdrop (the app blurs it once when it loads the image).
+    in property <image> backdrop;
+    in property <image> logo;
+
+    opacity: root.buffering ? 1 : 0;
+    visible: root.opacity > 0.001;
+    animate opacity {
+        duration: 300ms;
+        easing: ease-in-out;
+    }
+
+    // Backdrop, stretched 10% past the edges, under a darkening layer (about 35% brightness).
+    Rectangle {
+        opacity: root.covers-video ? 1 : 0;
+        animate opacity {
+            duration: 300ms;
+            easing: ease-in-out;
+        }
+        Rectangle {
+            background: #0b0b0f;
+        }
+        Image {
+            x: -parent.width * 0.05;
+            y: -parent.height * 0.05;
+            width: parent.width * 1.1;
+            height: parent.height * 1.1;
+            source: root.backdrop;
+            image-fit: cover;
+        }
+        Rectangle {
+            background: #000000a6;
+        }
+    }
+    // Over the picture, a stall only dims it.
+    Rectangle {
+        background: #00000085;
+        opacity: root.covers-video ? 0 : 1;
+        animate opacity {
+            duration: 300ms;
+            easing: ease-in-out;
+        }
+    }
+    // Vignette, so the centre stands out.
+    Rectangle {
+        background: @radial-gradient(circle, #00000000 0%, #00000000 35%, #000000b8 100%);
+    }
+
+    // Only while visible: the animations ask for a frame every tick.
+    if root.opacity > 0.001: content := VerticalLayout {
+        alignment: center;
+        spacing: 14px;
+        padding-left: 40px;
+        padding-right: 40px;
+
+        property <float> flash: 0.4 + 0.6 * abs(sin(animation-tick() / 1.6s * 180deg));
+        property <float> phase: mod(animation-tick() / 1.4s, 1);
+
+        if root.logo.width > 0: Image {
+            source: root.logo;
+            image-fit: contain;
+            height: 80px;
+            opacity: content.flash;
+        }
+        if root.logo.width == 0: Text {
+            text: root.title;
+            color: white;
+            font-size: 32px;
+            font-weight: 700;
+            letter-spacing: 1.6px;
+            horizontal-alignment: center;
+            wrap: word-wrap;
+            opacity: content.flash;
+        }
+        if root.subtitle != "": Text {
+            text: root.subtitle;
+            color: #ffffffa6;
+            font-size: 17px;
+            horizontal-alignment: center;
+            wrap: word-wrap;
+        }
+        // Loader: a ring that grows and fades around a steady dot, like Stremio's.
+        Rectangle {
+            height: 64px;
+            Rectangle {
+                width: 22px + 38px * content.phase;
+                height: self.width;
+                x: (parent.width - self.width) / 2;
+                y: (parent.height - self.height) / 2;
+                border-radius: self.width / 2;
+                border-width: 2px;
+                border-color: white.with-alpha(0.9 * (1 - content.phase));
+            }
+            Rectangle {
+                width: 12px;
+                height: 12px;
+                x: (parent.width - self.width) / 2;
+                y: (parent.height - self.height) / 2;
+                border-radius: 6px;
+                background: white.with-alpha(0.55 + 0.45 * content.flash);
+            }
+        }
+        Text {
+            text: root.status;
+            color: #ffffff8c;
+            font-size: 12px;
+            letter-spacing: 0.6px;
+            horizontal-alignment: center;
+        }
+    }
+}
