@@ -227,7 +227,12 @@ impl App {
         let cache = self.discover.borrow();
         let mut shelves = vec![self.continue_watching()];
         shelves.extend(cache.shelves.iter().cloned());
-        shelves.extend(self.favorite_shelves());
+        shelves.push(ShelfData {
+            title: "Favorite channels".into(),
+            landscape: true,
+            removable: false,
+            items: self.db.favorite_live_streams().iter().map(CardItem::live).collect(),
+        });
         if let Some(stremio) = &cache.stremio {
             shelves.extend(stremio.iter().cloned());
         }
