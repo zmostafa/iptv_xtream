@@ -97,16 +97,19 @@ impl App {
                     ShelfData {
                         title: format!("Movies ({}{})", movies.len(), if movies.len() == LIMIT { "+" } else { "" }),
                         landscape: false,
+                        removable: false,
                         items: movies.iter().map(|m| CardItem::movie(m, Some(&self.db))).collect(),
                     },
                     ShelfData {
                         title: format!("Series ({}{})", series.len(), if series.len() == LIMIT { "+" } else { "" }),
                         landscape: false,
+                        removable: false,
                         items: series.iter().map(CardItem::series).collect(),
                     },
                     ShelfData {
                         title: format!("Channels ({}{})", live.len(), if live.len() == LIMIT { "+" } else { "" }),
                         landscape: true,
+                        removable: false,
                         items: live.iter().map(CardItem::live).collect(),
                     },
                 ]
@@ -162,6 +165,7 @@ impl App {
                     .map(|(addon, kind, metas)| ShelfData {
                         title: format!("{addon} · {}", if kind == "series" { "Series" } else { "Movies" }),
                         landscape: false,
+                        removable: false,
                         items: app.stremio_cards(&metas),
                     })
                     .collect();

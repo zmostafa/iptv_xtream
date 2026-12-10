@@ -800,6 +800,17 @@ impl Database {
             .collect()
     }
 
+    pub fn remove_recently_watched_movie(&self, category_id: &str, stream_id: u32) {
+        self.remove(&format!("recently_watched_movie_{category_id}_{stream_id}"));
+        self.remove(&format!("resume_{stream_id}"));
+        self.persist();
+    }
+
+    pub fn remove_recently_watched_serie(&self, category_id: &str, id: i64) {
+        self.remove(&format!("recently_watched_serie_{category_id}_{id}"));
+        self.persist();
+    }
+
     pub fn clear_recently_watched(&self) {
         self.remove_prefix("recently_watched_");
     }
@@ -868,6 +879,27 @@ impl Database {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn remove_from_continue_watching() {
+        let dir = std::env::temp_dir().join(format!("xtream-db-cw-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        let db = Database::new(&dir);
+        db.save_recently_watched_movie("10", 42);
+        db.save_resume(42, 300.0, 3600.0);
+        db.save_recently_watched_serie("20", 99);
+        assert!(db.resume(42).is_some());
+        assert!(db.active().contains_key("recently_watched_movie_10_42").unwrap());
+        assert!(db.active().contains_key("recently_watched_serie_20_99").unwrap());
+
+        db.remove_recently_watched_movie("10", 42);
+        assert!(db.resume(42).is_none());
+        assert!(!db.active().contains_key("recently_watched_movie_10_42").unwrap());
+
+        db.remove_recently_watched_serie("20", 99);
+        assert!(!db.active().contains_key("recently_watched_serie_20_99").unwrap());
+        let _ = std::fs::remove_dir_all(&dir);
+    }
 
     #[test]
     fn passwords_live_in_the_keychain() {

@@ -144,8 +144,10 @@ export component SectionTitle inherits HorizontalLayout {
 export component PosterCard inherits Rectangle {
     in property <Card> card;
     in property <bool> landscape;
+    in property <bool> removable;
     in property <length> card-width: Theme.card-width;
     callback clicked();
+    callback remove();
     width: card-width;
     height: frame.height + 46px;
 
@@ -207,7 +209,7 @@ export component PosterCard inherits Rectangle {
             }
         }
         if card.watched: Rectangle {
-            x: parent.width - 30px;
+            x: parent.width - (root.removable ? 62px : 30px);
             y: 6px;
             width: 24px;
             height: 24px;
@@ -253,6 +255,27 @@ export component PosterCard inherits Rectangle {
             root.clicked();
         }
     }
+    if root.removable: Rectangle {
+        x: parent.width - 34px;
+        y: frame.y + 6px;
+        width: 28px;
+        height: 28px;
+        border-radius: 14px;
+        background: remove-touch.pressed ? Theme.red : (remove-touch.has-hover ? #000000e0 : #000000b8);
+        border-width: 1px;
+        border-color: #ffffff33;
+        Icon {
+            path: Icons.close;
+            size: 16px;
+            color: white;
+        }
+        remove-touch := TouchArea {
+            mouse-cursor: pointer;
+            clicked => {
+                root.remove();
+            }
+        }
+    }
 }
 
 // Horizontal row of cards with a title and scroll arrows.
@@ -260,8 +283,10 @@ export component ShelfView inherits VerticalLayout {
     in property <string> title;
     in property <[Card]> cards;
     in property <bool> landscape;
+    in property <bool> removable;
     in property <length> side-padding: Theme.page-padding;
     callback open(Card);
+    callback remove(Card);
     spacing: 12px;
     HorizontalLayout {
         padding-left: root.side-padding;
@@ -301,8 +326,12 @@ export component ShelfView inherits VerticalLayout {
             for card in root.cards: PosterCard {
                 card: card;
                 landscape: root.landscape;
+                removable: root.removable;
                 clicked => {
                     root.open(card);
+                }
+                remove => {
+                    root.remove(card);
                 }
             }
         }

@@ -98,6 +98,7 @@ fn wire(app: &Rc<App>, ui: &AppWindow) {
     on!(on_open_backups_folder, |app| app.open_backups_folder());
     on!(on_continue_offline, |app| app.navigate(Page::Discover));
     on!(on_open_card, |app, card| app.open_card(&card));
+    on!(on_remove_continue_watching, |app, card| app.remove_continue_watching(&card));
 
     on!(on_category_filter_edited, |app, text| app.filter_categories(&text));
     on!(on_grid_filter_edited, |app, text| app.filter_grid(&text));

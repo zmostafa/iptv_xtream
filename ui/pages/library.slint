@@ -43,8 +43,12 @@ component Shelves inherits Rectangle {
                 title: shelf.title;
                 cards: shelf.cards;
                 landscape: shelf.landscape;
+                removable: shelf.removable;
                 open(card) => {
                     Store.open-card(card);
+                }
+                remove(card) => {
+                    Store.remove-continue-watching(card);
                 }
             }
         }

@@ -16,6 +16,7 @@ const SHELF_SIZE: usize = 24;
 pub struct ShelfData {
     pub title: String,
     pub landscape: bool,
+    pub removable: bool,
     pub items: Vec<CardItem>,
 }
 
@@ -38,6 +39,7 @@ pub fn shelves_model(shelves: &[ShelfData]) -> ModelRc<Shelf> {
         .map(|s| Shelf {
             title: s.title.clone().into(),
             landscape: s.landscape,
+            removable: s.removable,
             cards: CardsModel::rc(s.items.clone()),
         })
         .collect();
@@ -100,16 +102,19 @@ fn compute(db: &crate::db::Database) -> Computed {
             ShelfData {
                 title: "Recently added movies".into(),
                 landscape: false,
+                removable: false,
                 items: recent_movies,
             },
             ShelfData {
                 title: "New episodes".into(),
                 landscape: false,
+                removable: false,
                 items: recent_series,
             },
             ShelfData {
                 title: "Top rated".into(),
                 landscape: false,
+                removable: false,
                 items: top_movies,
             },
         ],
@@ -129,7 +134,33 @@ impl App {
         ShelfData {
             title: "Continue watching".into(),
             landscape: false,
+            removable: true,
             items,
+        }
+    }
+
+    pub fn remove_continue_watching(self: &Rc<Self>, card: &super::Card) {
+        let Some((category_id, raw_id)) = card.key.split_once(':') else {
+            return;
+        };
+        match card.kind {
+            super::cards::KIND_MOVIE => {
+                if let Ok(id) = raw_id.parse::<u32>() {
+                    self.db.remove_recently_watched_movie(category_id, id);
+                }
+            }
+            super::cards::KIND_SERIES => {
+                if let Ok(id) = raw_id.parse::<i64>() {
+                    self.db.remove_recently_watched_serie(category_id, id);
+                }
+            }
+            _ => return,
+        }
+        self.sync_soon();
+        match *self.route.borrow() {
+            super::app::Route::Page(super::Page::Discover) => self.render_discover(),
+            super::app::Route::Page(super::Page::Library) => self.show_library(),
+            _ => {}
         }
     }
 
@@ -138,11 +169,13 @@ impl App {
             ShelfData {
                 title: "Favorite channels".into(),
                 landscape: true,
+                removable: false,
                 items: self.db.favorite_live_streams().iter().map(CardItem::live).collect(),
             },
             ShelfData {
                 title: "Favorite movies".into(),
                 landscape: false,
+                removable: false,
                 items: self
                     .db
                     .favorite_movies()
@@ -153,6 +186,7 @@ impl App {
             ShelfData {
                 title: "Favorite series".into(),
                 landscape: false,
+                removable: false,
                 items: self.db.favorite_series().iter().map(CardItem::series).collect(),
             },
         ]
@@ -305,6 +339,7 @@ impl App {
                         ShelfData {
                             title,
                             landscape: false,
+                            removable: false,
                             items: app.stremio_cards(&metas),
                         }
                     })
