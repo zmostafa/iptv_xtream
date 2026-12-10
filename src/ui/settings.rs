@@ -101,6 +101,41 @@ impl App {
         self.show_sync();
         self.show_auto_download();
         self.show_up_next();
+        self.show_diagnostics();
+    }
+
+    pub fn show_diagnostics(&self) {
+        let (has_crash, lines) = crate::diagnostics::status();
+        let text = match (has_crash, lines) {
+            (true, n) => format!("Crash report saved · {n} log lines (credentials are automatically redacted)."),
+            (false, 0) => "No crashes or logs recorded yet.".into(),
+            (false, n) => format!("No crashes recorded · {n} log lines (credentials are automatically redacted)."),
+        };
+        self.ui().global::<Store>().set_diagnostics_status(text.into());
+    }
+
+    pub fn diagnostics_share(&self) {
+        match crate::diagnostics::export_report() {
+            Ok(path) => {
+                #[cfg(target_os = "ios")]
+                crate::ios::share_file(&path);
+                #[cfg(not(target_os = "ios"))]
+                {
+                    if let Some(dir) = path.parent() {
+                        super::app::open_external(&dir.to_string_lossy());
+                    }
+                    self.toast(format!("Saved diagnostics to {}", path.display()), false);
+                }
+                self.show_diagnostics();
+            }
+            Err(err) => self.toast(format!("Could not export log: {err}"), true),
+        }
+    }
+
+    pub fn diagnostics_clear(&self) {
+        crate::diagnostics::clear();
+        self.show_diagnostics();
+        self.toast("Cleared debug logs and crash reports", false);
     }
 
     pub fn refresh_addon_rows(&self) {

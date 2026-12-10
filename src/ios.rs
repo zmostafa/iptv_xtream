@@ -16,24 +16,40 @@ pub unsafe extern "C" fn xtream_ios_main(data_dir: *const c_char) -> i32 {
         let dir = CStr::from_ptr(data_dir).to_string_lossy().into_owned();
         crate::paths::set_data_dir(PathBuf::from(dir));
     }
-    // stderr goes nowhere on iOS, so keep the last failure where it can be read back.
-    std::panic::set_hook(Box::new(|info| {
-        use std::io::Write;
-        if let Ok(mut file) = std::fs::OpenOptions::new()
-            .create(true)
-            .append(true)
-            .open(crate::paths::data_dir().join("last-crash.txt"))
-        {
-            let _ = writeln!(file, "{info}\n{}", std::backtrace::Backtrace::force_capture());
-        }
-    }));
+    crate::diagnostics::init();
     match crate::ui::run() {
         Ok(()) => 0,
         Err(err) => {
-            let _ = std::fs::write(crate::paths::data_dir().join("last-crash.txt"), format!("{err}"));
+            crate::diagnostics::record_crash(&format!("ui::run failed: {err}"));
             1
         }
     }
+}
+
+/// Appends a native iOS log line (e.g. from `NativePlayer.m`) to the shared debug log.
+///
+/// # Safety
+/// `line` must be null or a valid NUL-terminated UTF-8 string.
+#[no_mangle]
+pub unsafe extern "C" fn xtream_log_line(line: *const c_char) {
+    if line.is_null() {
+        return;
+    }
+    let text = CStr::from_ptr(line).to_string_lossy();
+    crate::diagnostics::record_native_line(&text);
+}
+
+/// Records an uncaught native iOS exception into `last-crash.txt`.
+///
+/// # Safety
+/// `text` must be null or a valid NUL-terminated UTF-8 string.
+#[no_mangle]
+pub unsafe extern "C" fn xtream_record_crash(text: *const c_char) {
+    if text.is_null() {
+        return;
+    }
+    let text = CStr::from_ptr(text).to_string_lossy();
+    crate::diagnostics::record_crash(&text);
 }
 
 /// Position reports from the native player (packaging/ios/NativePlayer.m), on the main thread.
@@ -91,6 +107,15 @@ pub fn sync_folder_end() {
 extern "C" {
     fn xtream_native_clipboard_text() -> *mut c_char;
     fn xtream_native_free(text: *mut c_char);
+    fn xtream_native_share_file(path: *const c_char);
+}
+
+/// Opens the iOS share sheet for `path` (e.g. AirDrop, Mail, Files, Copy).
+pub fn share_file(path: &std::path::Path) {
+    if let Ok(cpath) = std::ffi::CString::new(path.to_string_lossy().as_bytes()) {
+        // SAFETY: the C side copies the path string before returning.
+        unsafe { xtream_native_share_file(cpath.as_ptr()) }
+    }
 }
 
 /// The text on the iOS pasteboard, if it holds any. Must be called on the main thread.

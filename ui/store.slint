@@ -207,6 +207,9 @@ export global Store {
     callback backup-import();
     callback open-backups-folder();
     in property <string> data-dir;
+    in property <string> diagnostics-status;
+    callback diagnostics-share();
+    callback diagnostics-clear();
     callback set-external-player(bool);
     callback refresh-content();
     callback logout();

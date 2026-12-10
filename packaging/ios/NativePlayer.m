@@ -11,6 +11,18 @@
 // Implemented in Rust (src/ios.rs).
 extern void xtream_native_progress(long index, double position, double duration, int closed);
 extern void xtream_sync_folder_chosen(const char *name);
+extern void xtream_log_line(const char *line);
+
+static void XtreamLog(NSString *format, ...) {
+    va_list args;
+    va_start(args, format);
+    NSString *msg = [[NSString alloc] initWithFormat:format arguments:args];
+    va_end(args);
+#ifdef DEBUG
+    NSLog(@"[xtream-ios] %@", msg);
+#endif
+    xtream_log_line(msg.UTF8String);
+}
 
 // Loads an artwork image ({"file": cached path, "url": fallback}) and hands it over on the main thread.
 static void LoadArtwork(id spec, void (^done)(UIImage *image)) {
@@ -1263,6 +1275,29 @@ void xtream_native_open_url(const char *url) {
         if (target) {
             [UIApplication.sharedApplication openURL:target options:@{} completionHandler:nil];
         }
+    });
+}
+
+void xtream_native_share_file(const char *path) {
+    if (!path) {
+        return;
+    }
+    NSString *string = [NSString stringWithUTF8String:path];
+    dispatch_async(dispatch_get_main_queue(), ^{
+        NSURL *fileURL = [NSURL fileURLWithPath:string];
+        UIViewController *top = TopViewController();
+        if (!fileURL || !top) {
+            return;
+        }
+        UIActivityViewController *sheet =
+            [[UIActivityViewController alloc] initWithActivityItems:@[ fileURL ] applicationActivities:nil];
+        UIPopoverPresentationController *popover = sheet.popoverPresentationController;
+        if (popover) {
+            popover.sourceView = top.view;
+            popover.sourceRect = CGRectMake(CGRectGetMidX(top.view.bounds), CGRectGetMidY(top.view.bounds), 1, 1);
+            popover.permittedArrowDirections = 0;
+        }
+        [top presentViewController:sheet animated:YES completion:nil];
     });
 }
 

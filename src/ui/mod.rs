@@ -35,7 +35,7 @@ use slint::ComponentHandle;
 use std::rc::Rc;
 
 pub fn run() -> Result<(), slint::PlatformError> {
-    env_logger::Builder::from_env(env_logger::Env::default().default_filter_or("info,sled=warn,reqwest=warn")).init();
+    crate::diagnostics::init();
     runtime::runtime();
 
     let ui = AppWindow::new()?;
@@ -96,6 +96,8 @@ fn wire(app: &Rc<App>, ui: &AppWindow) {
     on!(on_backup_export, |app| app.backup_export());
     on!(on_backup_import, |app| app.backup_import());
     on!(on_open_backups_folder, |app| app.open_backups_folder());
+    on!(on_diagnostics_share, |app| app.diagnostics_share());
+    on!(on_diagnostics_clear, |app| app.diagnostics_clear());
     on!(on_continue_offline, |app| app.navigate(Page::Discover));
     on!(on_open_card, |app, card| app.open_card(&card));
     on!(on_remove_continue_watching, |app, card| app.remove_continue_watching(&card));
