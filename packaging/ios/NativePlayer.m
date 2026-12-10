@@ -24,6 +24,18 @@ static void XtreamLog(NSString *format, ...) {
     xtream_log_line(msg.UTF8String);
 }
 
+static void ActivateAudioSession(void) {
+    AVAudioSession *session = AVAudioSession.sharedInstance;
+    NSError *err = nil;
+    if (![session setCategory:AVAudioSessionCategoryPlayback mode:AVAudioSessionModeMoviePlayback options:0 error:&err] && err) {
+        XtreamLog(@"AVAudioSession setCategory failed: %@", err.localizedDescription);
+    }
+    err = nil;
+    if (![session setActive:YES error:&err] && err) {
+        XtreamLog(@"AVAudioSession setActive(YES) failed: %@", err.localizedDescription);
+    }
+}
+
 // Loads an artwork image ({"file": cached path, "url": fallback}) and hands it over on the main thread.
 static void LoadArtwork(id spec, void (^done)(UIImage *image)) {
     if (![spec isKindOfClass:NSDictionary.class]) {
@@ -170,6 +182,8 @@ static XtreamPlayerViewController *gPlayerRef;
     BOOL _scrubbing;
     BOOL _controlsVisible;
     BOOL _started;
+    BOOL _closing;
+    BOOL _wasPlayingBeforeInterruption;
     CFAbsoluteTime _reportedAt;
 }
 
@@ -193,9 +207,16 @@ static XtreamPlayerViewController *gPlayerRef;
     [super viewDidLoad];
     self.view.backgroundColor = UIColor.blackColor;
 
-    AVAudioSession *session = AVAudioSession.sharedInstance;
-    [session setCategory:AVAudioSessionCategoryPlayback mode:AVAudioSessionModeMoviePlayback options:0 error:nil];
-    [session setActive:YES error:nil];
+    ActivateAudioSession();
+    NSNotificationCenter *nc = NSNotificationCenter.defaultCenter;
+    [nc addObserver:self selector:@selector(audioSessionInterrupted:)
+               name:AVAudioSessionInterruptionNotification object:AVAudioSession.sharedInstance];
+    [nc addObserver:self selector:@selector(audioRouteChanged:)
+               name:AVAudioSessionRouteChangeNotification object:AVAudioSession.sharedInstance];
+    [nc addObserver:self selector:@selector(mediaServicesReset:)
+               name:AVAudioSessionMediaServicesWereResetNotification object:AVAudioSession.sharedInstance];
+    [nc addObserver:self selector:@selector(appDidBecomeActive:)
+               name:UIApplicationDidBecomeActiveNotification object:nil];
 
     _videoView = [[UIView alloc] initWithFrame:self.view.bounds];
     _videoView.autoresizingMask = UIViewAutoresizingFlexibleWidth | UIViewAutoresizingFlexibleHeight;
@@ -726,10 +747,81 @@ static XtreamPlayerViewController *gPlayerRef;
     if (_player.isPlaying) {
         [_player pause];
     } else {
+        ActivateAudioSession();
+        _player.audio.muted = NO;
         [_player play];
     }
     [self tick];
     [self showControls];
+}
+
+- (void)restoreAudioAndResume:(BOOL)resume {
+    if (_closing || !_player) {
+        return;
+    }
+    ActivateAudioSession();
+    _player.audio.muted = NO;
+    if (_player.audio.volume <= 0) {
+        _player.audio.volume = 100;
+    }
+    // Re-selecting the active audio track forces VLCKit's audiounit_ios to reopen CoreAudio
+    // if iOS tore it down during a phone or FaceTime call.
+    int track = _player.currentAudioTrackIndex;
+    if (track >= 0) {
+        _player.currentAudioTrackIndex = -1;
+        _player.currentAudioTrackIndex = track;
+    }
+    if (resume && !_player.isPlaying) {
+        [_player play];
+    }
+}
+
+- (void)audioSessionInterrupted:(NSNotification *)notification {
+    NSUInteger type = [notification.userInfo[AVAudioSessionInterruptionTypeKey] unsignedIntegerValue];
+    if (type == AVAudioSessionInterruptionTypeBegan) {
+        _wasPlayingBeforeInterruption = _player.isPlaying;
+        XtreamLog(@"Audio interruption began (wasPlaying=%d)", _wasPlayingBeforeInterruption);
+        if (_wasPlayingBeforeInterruption) {
+            [_player pause];
+        }
+    } else if (type == AVAudioSessionInterruptionTypeEnded) {
+        NSUInteger options = [notification.userInfo[AVAudioSessionInterruptionOptionKey] unsignedIntegerValue];
+        BOOL shouldResume = (options & AVAudioSessionInterruptionOptionShouldResume) != 0;
+        XtreamLog(@"Audio interruption ended (shouldResume=%d, wasPlaying=%d)", shouldResume, _wasPlayingBeforeInterruption);
+        BOOL resume = shouldResume || _wasPlayingBeforeInterruption;
+        _wasPlayingBeforeInterruption = NO;
+        [self restoreAudioAndResume:resume];
+    }
+}
+
+- (void)audioRouteChanged:(NSNotification *)notification {
+    NSUInteger reason = [notification.userInfo[AVAudioSessionRouteChangeReasonKey] unsignedIntegerValue];
+    XtreamLog(@"Audio route changed (reason=%lu)", (unsigned long)reason);
+    if (reason == AVAudioSessionRouteChangeReasonOldDeviceUnavailable && _player.isPlaying) {
+        [_player pause];
+    }
+}
+
+- (void)mediaServicesReset:(NSNotification *)notification {
+    XtreamLog(@"AVAudioSession media services were reset");
+    [self restoreAudioAndResume:_player.isPlaying];
+}
+
+- (void)appDidBecomeActive:(NSNotification *)notification {
+    if (_closing || !_player) {
+        return;
+    }
+    if (_wasPlayingBeforeInterruption) {
+        _wasPlayingBeforeInterruption = NO;
+        [self restoreAudioAndResume:YES];
+    } else {
+        ActivateAudioSession();
+        _player.audio.muted = NO;
+    }
+}
+
+- (void)dealloc {
+    [NSNotificationCenter.defaultCenter removeObserver:self];
 }
 
 - (void)jumpBack {
@@ -743,20 +835,56 @@ static XtreamPlayerViewController *gPlayerRef;
 }
 
 - (void)closePlayer {
-    [self reportProgress:YES];
+    if (_closing) {
+        return;
+    }
+    _closing = YES;
+    XtreamLog(@"Closing player (index=%ld, live=%d)", (long)_index, _live);
+    if (gPlayerRef == self) {
+        gPlayerRef = nil;
+    }
+    [NSNotificationCenter.defaultCenter removeObserver:self];
     [_ticker invalidate];
     [_hideTimer invalidate];
     _ticker = nil;
     _hideTimer = nil;
-    _player.delegate = nil;
+    [self stopLoaderAnimations];
+
+    int length = _player.media.length.intValue;
+    int time = _player.time.intValue;
+    long idx = (long)_index;
+    BOOL shouldReportTime = !_live && _items.count > 0 && length > 0;
+
     VLCMediaPlayer *player = _player;
-    // Stopping can block for a moment; do it off the main thread.
-    dispatch_async(dispatch_get_global_queue(QOS_CLASS_USER_INITIATED, 0), ^{
-        [player stop];
-    });
-    _player.drawable = nil;
+    _player = nil;
+    player.delegate = nil;
+    // Pause and detach the drawable on the main thread before stopping on a background queue, so
+    // VLCKit's video output teardown cannot race with UIKit dismissal or deadlock the main thread.
+    [player pause];
+    player.drawable = nil;
     [UIApplication.sharedApplication setIdleTimerDisabled:NO];
-    [self dismissViewControllerAnimated:YES completion:nil];
+
+    UIViewController *presenting = self.presentingViewController;
+    void (^finish)(void) = ^{
+        if (presenting) {
+            [presenting.view.window makeKeyAndVisible];
+            [presenting.view setNeedsLayout];
+            [presenting.view setNeedsDisplay];
+        }
+        if (shouldReportTime) {
+            xtream_native_progress(idx, time / 1000.0, length / 1000.0, 1);
+        } else {
+            xtream_native_progress(idx, 0, 0, 1);
+        }
+        dispatch_async(dispatch_get_global_queue(QOS_CLASS_USER_INITIATED, 0), ^{
+            [player stop];
+        });
+    };
+    if (presenting) {
+        [self dismissViewControllerAnimated:YES completion:finish];
+    } else {
+        finish();
+    }
 }
 
 - (void)viewDidDisappear:(BOOL)animated {
@@ -994,6 +1122,7 @@ static XtreamMultiViewController *gMultiRef;
     NSInteger _audio;
     NSInteger _zoomed;
     UIButton *_closeButton;
+    BOOL _closing;
 }
 
 - (void)loadRequest:(NSDictionary *)request {
@@ -1004,9 +1133,12 @@ static XtreamMultiViewController *gMultiRef;
 - (void)viewDidLoad {
     [super viewDidLoad];
     self.view.backgroundColor = UIColor.blackColor;
-    AVAudioSession *session = AVAudioSession.sharedInstance;
-    [session setCategory:AVAudioSessionCategoryPlayback mode:AVAudioSessionModeMoviePlayback options:0 error:nil];
-    [session setActive:YES error:nil];
+    ActivateAudioSession();
+    NSNotificationCenter *nc = NSNotificationCenter.defaultCenter;
+    [nc addObserver:self selector:@selector(audioSessionInterrupted:)
+               name:AVAudioSessionInterruptionNotification object:AVAudioSession.sharedInstance];
+    [nc addObserver:self selector:@selector(mediaServicesReset:)
+               name:AVAudioSessionMediaServicesWereResetNotification object:AVAudioSession.sharedInstance];
 
     _players = [NSMutableArray array];
     _tiles = [NSMutableArray array];
@@ -1136,18 +1268,68 @@ static XtreamMultiViewController *gMultiRef;
     }
 }
 
+- (void)audioSessionInterrupted:(NSNotification *)notification {
+    NSUInteger type = [notification.userInfo[AVAudioSessionInterruptionTypeKey] unsignedIntegerValue];
+    if (type == AVAudioSessionInterruptionTypeBegan) {
+        XtreamLog(@"Multi-view audio interruption began");
+        for (VLCMediaPlayer *player in _players) {
+            [player pause];
+        }
+    } else if (type == AVAudioSessionInterruptionTypeEnded) {
+        XtreamLog(@"Multi-view audio interruption ended");
+        ActivateAudioSession();
+        for (VLCMediaPlayer *player in _players) {
+            [player play];
+        }
+        [self selectAudio:_audio];
+    }
+}
+
+- (void)mediaServicesReset:(NSNotification *)notification {
+    XtreamLog(@"Multi-view audio media services reset");
+    ActivateAudioSession();
+    [self selectAudio:_audio];
+}
+
+- (void)dealloc {
+    [NSNotificationCenter.defaultCenter removeObserver:self];
+}
+
 - (void)closePlayer {
+    if (_closing) {
+        return;
+    }
+    _closing = YES;
+    XtreamLog(@"Closing multi-view player");
+    if (gMultiRef == self) {
+        gMultiRef = nil;
+    }
+    [NSNotificationCenter.defaultCenter removeObserver:self];
     NSArray<VLCMediaPlayer *> *players = [_players copy];
     for (VLCMediaPlayer *player in players) {
         player.delegate = nil;
+        [player pause];
+        player.drawable = nil;
     }
-    dispatch_async(dispatch_get_global_queue(QOS_CLASS_USER_INITIATED, 0), ^{
-        for (VLCMediaPlayer *player in players) {
-            [player stop];
-        }
-    });
     [UIApplication.sharedApplication setIdleTimerDisabled:NO];
-    [self dismissViewControllerAnimated:YES completion:nil];
+    UIViewController *presenting = self.presentingViewController;
+    void (^finish)(void) = ^{
+        if (presenting) {
+            [presenting.view.window makeKeyAndVisible];
+            [presenting.view setNeedsLayout];
+            [presenting.view setNeedsDisplay];
+        }
+        dispatch_async(dispatch_get_global_queue(QOS_CLASS_USER_INITIATED, 0), ^{
+            for (VLCMediaPlayer *player in players) {
+                [player stop];
+            }
+        });
+    };
+    if (presenting) {
+        [self dismissViewControllerAnimated:YES completion:finish];
+    } else {
+        finish();
+    }
 }
 
 - (void)viewDidDisappear:(BOOL)animated {
@@ -1212,7 +1394,8 @@ static void PresentRequest(NSDictionary *request) {
     }
     if (multi) {
         XtreamMultiViewController *multiView = [[XtreamMultiViewController alloc] init];
-        multiView.modalPresentationStyle = UIModalPresentationFullScreen;
+        multiView.modalPresentationStyle = UIModalPresentationOverFullScreen;
+        multiView.modalPresentationCapturesStatusBarAppearance = YES;
         [multiView loadRequest:request];
         gMultiRef = multiView;
         [TopViewController() presentViewController:multiView animated:YES completion:nil];
@@ -1223,7 +1406,8 @@ static void PresentRequest(NSDictionary *request) {
         return;
     }
     XtreamPlayerViewController *player = [[XtreamPlayerViewController alloc] init];
-    player.modalPresentationStyle = UIModalPresentationFullScreen;
+    player.modalPresentationStyle = UIModalPresentationOverFullScreen;
+    player.modalPresentationCapturesStatusBarAppearance = YES;
     [player loadRequest:request];
     gPlayerRef = player;
     [TopViewController() presentViewController:player animated:YES completion:nil];
