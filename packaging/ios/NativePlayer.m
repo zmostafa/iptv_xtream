@@ -187,6 +187,7 @@ static XtreamPlayerViewController *gPlayerRef;
     BOOL _wasPlayingBeforeInterruption;
     BOOL _lowMemory;
     CFAbsoluteTime _reportedAt;
+    CFAbsoluteTime _itemStartedAt;
 }
 
 - (void)loadRequest:(NSDictionary *)request {
@@ -225,7 +226,15 @@ static XtreamPlayerViewController *gPlayerRef;
     [self.view addSubview:_videoView];
     [_videoView addGestureRecognizer:[[UITapGestureRecognizer alloc] initWithTarget:self action:@selector(toggleControls)]];
 
-    _player = [[VLCMediaPlayer alloc] init];
+    unsigned long long totalMB = NSProcessInfo.processInfo.physicalMemory / (1024 * 1024);
+    int prefetchKB = totalMB >= 3500 ? 65536 : 32768;
+    int readBytes = totalMB >= 3500 ? 1048576 : 524288;
+    NSArray<NSString *> *vlcOptions = @[
+        @"--avcodec-hw=videotoolbox",
+        [NSString stringWithFormat:@"--prefetch-buffer-size=%d", prefetchKB],
+        [NSString stringWithFormat:@"--prefetch-read-size=%d", readBytes],
+    ];
+    _player = [[VLCMediaPlayer alloc] initWithOptions:vlcOptions];
     _player.delegate = self;
     _player.drawable = _videoView;
 
@@ -690,34 +699,22 @@ static XtreamPlayerViewController *gPlayerRef;
     _episodeLabel.attributedText = Spaced(episode, [UIFont systemFontOfSize:17 weight:UIFontWeightMedium],
                                           [UIColor colorWithWhite:1 alpha:0.65], 0);
     _episodeLabel.hidden = episode.length == 0;
-#ifdef DEBUG
-    VLCLibrary.sharedLibrary.debugLogging = YES;
-    VLCLibrary.sharedLibrary.debugLoggingLevel = 3;
-#endif
     VLCMedia *media = [VLCMedia mediaWithURL:url];
-    // VLCKit fills `network-caching` BEFORE outputting the first frame (unlike mpv's background
-    // read-ahead), so keep it moderate so streams start quickly while still absorbing Wi-Fi jitter.
+    // Keep network-caching short so playback starts right away; the 32-64 MiB prefetch ring buffer
+    // configured on VLCMediaPlayer reads ahead in the background without delaying the first frame.
     unsigned long long totalMB = NSProcessInfo.processInfo.physicalMemory / (1024 * 1024);
     size_t availMB = os_proc_available_memory() / (1024 * 1024);
     BOOL tight = _lowMemory || (availMB > 0 && availMB < 250);
-    int cachingMs;
-    if (tight) {
-        cachingMs = _live ? 2000 : 1500;
-    } else if (_live) {
-        cachingMs = 3000;
-    } else if (totalMB >= 3500) {
-        cachingMs = 4500;
-    } else {
-        cachingMs = 3000;
-    }
-    XtreamLog(@"Starting %@ item (caching=%dms, ram=%lluMB, avail=%zuMB, lowMem=%d)",
-              _live ? @"live" : @"vod", cachingMs, totalMB, availMB, _lowMemory);
+    int cachingMs = _live ? (tight ? 2000 : 3000) : (tight ? 1000 : 1500);
+    XtreamLog(@"Starting %@ item (caching=%dms, prefetch=%dMB, ram=%lluMB, avail=%zuMB)",
+              _live ? @"live" : @"vod", cachingMs, totalMB >= 3500 ? 64 : 32, totalMB, availMB);
     [media addOptions:@{@"network-caching": @(cachingMs)}];
     double resume = [item[@"resume"] doubleValue];
     if (!_live && resume > 0) {
         [media addOptions:@{@"start-time": @(resume)}];
     }
     _reportedAt = CFAbsoluteTimeGetCurrent();
+    _itemStartedAt = _reportedAt;
     _player.media = media;
     [_player play];
     _started = YES;
@@ -942,21 +939,35 @@ static XtreamPlayerViewController *gPlayerRef;
         _elapsedLabel.text = FormatTime(time);
         _remainingLabel.text = [@"-" stringByAppendingString:FormatTime(length - time)];
     }
-    // Playing for real once the position moves; a position stuck for a few ticks means buffering.
-    // VLC's states can't tell: it reports "playing" while it buffers, and "buffering" again and
-    // again while it plays.
+    // Playing for real once the position moves AND the video surface has a frame (so we don't fade
+    // out the loading overlay into a black screen before the first keyframe renders).
     BOOL moving = playing && time > 0 && time != _lastTime;
+    CGSize videoSize = _player.videoSize;
+    BOOL videoReady = (_player.hasVideoOut && videoSize.width > 0) || time > 3000;
     if (moving) {
         _stalledTicks = 0;
     } else if (playing) {
         _stalledTicks++;
     }
-    if (moving) {
-        if (!_loaded || _loadingVisible) {
+    if (moving && (_loaded || videoReady)) {
+        if (!_loaded) {
+            VLCMediaStats s = _player.media.statistics;
+            double elapsed = CFAbsoluteTimeGetCurrent() - _itemStartedAt;
+            XtreamLog(@"First frame in %.2fs (%.0fx%.0f, in=%.1fMbps, demux=%.1fMbps, disp=%d, lost=%d)",
+                      elapsed, videoSize.width, videoSize.height, s.inputBitrate * 8.0, s.demuxBitrate * 8.0,
+                      s.displayedPictures, s.lostPictures);
             [self markLoaded];
+            [self hideLoading];
+        } else if (_loadingVisible) {
             [self hideLoading];
         }
     } else if (playing && _loaded && _stalledTicks >= 3) {
+        if (_stalledTicks == 3) {
+            VLCMediaStats s = _player.media.statistics;
+            XtreamLog(@"Stall at %@ (in=%.1fMbps, demux=%.1fMbps, read=%dMB, disp=%d, lost=%d, avail=%zuMB)",
+                      FormatTime(time), s.inputBitrate * 8.0, s.demuxBitrate * 8.0, s.readBytes / (1024 * 1024),
+                      s.displayedPictures, s.lostPictures, os_proc_available_memory() / (1024 * 1024));
+        }
         [self showLoading];
     } else if (!playing && _loaded && _loadingVisible) {
         [self hideLoading];
@@ -1099,13 +1110,17 @@ static XtreamPlayerViewController *gPlayerRef;
                 [self showControls];
             }
             break;
-        case VLCMediaPlayerStateError:
+        case VLCMediaPlayerStateError: {
+            VLCMediaStats s = _player.media.statistics;
+            XtreamLog(@"VLC error state (read=%dMB, in=%.1fMbps, disp=%d, lost=%d)",
+                      s.readBytes / (1024 * 1024), s.inputBitrate * 8.0, s.displayedPictures, s.lostPictures);
             [self hideLoading];
             _statusLabel.text = @"Could not play this stream.\nCheck your connection and try again.";
             [_hideTimer invalidate];
             _controlsVisible = YES;
             _controls.alpha = 1;
             break;
+        }
         default:
             break;
     }
