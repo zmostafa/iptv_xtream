@@ -188,6 +188,7 @@ static XtreamPlayerViewController *gPlayerRef;
     BOOL _lowMemory;
     CFAbsoluteTime _reportedAt;
     CFAbsoluteTime _itemStartedAt;
+    int _lastDisplayed;
 }
 
 - (void)loadRequest:(NSDictionary *)request {
@@ -941,7 +942,11 @@ static XtreamPlayerViewController *gPlayerRef;
     }
     // Playing for real once the position moves AND the video surface has a frame (so we don't fade
     // out the loading overlay into a black screen before the first keyframe renders).
-    BOOL moving = playing && time > 0 && time != _lastTime;
+    // The picture counts as moving too: VLC's clock can pause for a moment while frames still show.
+    VLCMediaStats stats = _player.media.statistics;
+    int displayed = stats.displayedPictures;
+    BOOL moving = playing && ((time > 0 && time != _lastTime) || displayed != _lastDisplayed);
+    _lastDisplayed = displayed;
     CGSize videoSize = _player.videoSize;
     BOOL videoReady = (_player.hasVideoOut && videoSize.width > 0) || time > 3000;
     if (moving) {
@@ -951,22 +956,22 @@ static XtreamPlayerViewController *gPlayerRef;
     }
     if (moving && (_loaded || videoReady)) {
         if (!_loaded) {
-            VLCMediaStats s = _player.media.statistics;
             double elapsed = CFAbsoluteTimeGetCurrent() - _itemStartedAt;
             XtreamLog(@"First frame in %.2fs (%.0fx%.0f, in=%.1fMbps, demux=%.1fMbps, disp=%d, lost=%d)",
-                      elapsed, videoSize.width, videoSize.height, s.inputBitrate * 8.0, s.demuxBitrate * 8.0,
-                      s.displayedPictures, s.lostPictures);
+                      elapsed, videoSize.width, videoSize.height, stats.inputBitrate * 8.0, stats.demuxBitrate * 8.0,
+                      stats.displayedPictures, stats.lostPictures);
             [self markLoaded];
             [self hideLoading];
         } else if (_loadingVisible) {
             [self hideLoading];
         }
-    } else if (playing && _loaded && _stalledTicks >= 3) {
-        if (_stalledTicks == 3) {
-            VLCMediaStats s = _player.media.statistics;
+    } else if (playing && _loaded && _stalledTicks >= 6) {
+        // Three seconds with neither the clock nor the picture moving: a real stall.
+        if (_stalledTicks == 6) {
             XtreamLog(@"Stall at %@ (in=%.1fMbps, demux=%.1fMbps, read=%dMB, disp=%d, lost=%d, avail=%zuMB)",
-                      FormatTime(time), s.inputBitrate * 8.0, s.demuxBitrate * 8.0, s.readBytes / (1024 * 1024),
-                      s.displayedPictures, s.lostPictures, os_proc_available_memory() / (1024 * 1024));
+                      FormatTime(time), stats.inputBitrate * 8.0, stats.demuxBitrate * 8.0,
+                      stats.readBytes / (1024 * 1024), stats.displayedPictures, stats.lostPictures,
+                      os_proc_available_memory() / (1024 * 1024));
         }
         [self showLoading];
     } else if (!playing && _loaded && _loadingVisible) {
