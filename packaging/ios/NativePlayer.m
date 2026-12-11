@@ -189,6 +189,7 @@ static XtreamPlayerViewController *gPlayerRef;
     CFAbsoluteTime _reportedAt;
     CFAbsoluteTime _itemStartedAt;
     int _lastDisplayed;
+    BOOL _firstDataLogged;
 }
 
 - (void)loadRequest:(NSDictionary *)request {
@@ -721,6 +722,7 @@ static XtreamPlayerViewController *gPlayerRef;
     _started = YES;
     [UIApplication.sharedApplication setIdleTimerDisabled:YES];
     _loaded = NO;
+    _firstDataLogged = NO;
     _lastTime = 0;
     _stalledTicks = 0;
     _upNextCard.hidden = YES;
@@ -944,6 +946,11 @@ static XtreamPlayerViewController *gPlayerRef;
     // out the loading overlay into a black screen before the first keyframe renders).
     // The picture counts as moving too: VLC's clock can pause for a moment while frames still show.
     VLCMediaStats stats = _player.media.statistics;
+    if (!_loaded && !_firstDataLogged && stats.readBytes > 0) {
+        _firstDataLogged = YES;
+        XtreamLog(@"First data after %.2fs (read=%dKB, in=%.1fMbps)",
+                  CFAbsoluteTimeGetCurrent() - _itemStartedAt, stats.readBytes / 1024, stats.inputBitrate * 8.0);
+    }
     int displayed = stats.displayedPictures;
     BOOL moving = playing && ((time > 0 && time != _lastTime) || displayed != _lastDisplayed);
     _lastDisplayed = displayed;
@@ -1094,6 +1101,8 @@ static XtreamPlayerViewController *gPlayerRef;
         case VLCMediaPlayerStateBuffering:
             // Once the video is going, stalls are judged by the position (see tick).
             if (!_loaded) {
+                XtreamLog(@"Startup state %@ at %.2fs", _player.state == VLCMediaPlayerStateOpening ? @"opening" : @"buffering",
+                          CFAbsoluteTimeGetCurrent() - _itemStartedAt);
                 [self showLoading];
             }
             break;
@@ -1101,6 +1110,9 @@ static XtreamPlayerViewController *gPlayerRef;
             // The loading screen goes once the position moves (see tick), not on this state, so a
             // stall that VLC reports as "playing" keeps the title flashing.
             _statusLabel.text = @"";
+            if (!_loaded) {
+                XtreamLog(@"Startup state playing at %.2fs", CFAbsoluteTimeGetCurrent() - _itemStartedAt);
+            }
             [self showControls];
             break;
         case VLCMediaPlayerStateEnded:
