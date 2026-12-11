@@ -25,6 +25,99 @@ static void XtreamLog(NSString *format, ...) {
     xtream_log_line(msg.UTF8String);
 }
 
+static NSString *FourCCToString(uint32_t fourcc) {
+    char buf[5];
+    buf[0] = (char)(fourcc & 0xFF);
+    buf[1] = (char)((fourcc >> 8) & 0xFF);
+    buf[2] = (char)((fourcc >> 16) & 0xFF);
+    buf[3] = (char)((fourcc >> 24) & 0xFF);
+    buf[4] = '\0';
+    for (int i = 0; i < 4; i++) {
+        if (buf[i] < 32 || buf[i] > 126) {
+            return [NSString stringWithFormat:@"0x%08x", fourcc];
+        }
+    }
+    return [NSString stringWithUTF8String:buf];
+}
+
+// Captures high-signal VLC internal messages (warnings, errors, module choices, buffering)
+// into debug.log with a per-item cap so the 256 KB log never overflows.
+@interface XtreamVLCLogger : NSObject <VLCLogging>
+@property (nonatomic, assign) int budget;
+@end
+
+@implementation XtreamVLCLogger
+@synthesize level = _level;
+
+- (instancetype)init {
+    if ((self = [super init])) {
+        _level = kVLCLogLevelDebug;
+        _budget = 60;
+    }
+    return self;
+}
+
+- (void)handleMessage:(NSString *)message
+             logLevel:(VLCLogLevel)level
+              context:(nullable VLCLogContext *)context {
+    if (message.length == 0) {
+        return;
+    }
+    BOOL keep = NO;
+    if (level == kVLCLogLevelError || level == kVLCLogLevelWarning) {
+        keep = YES;
+    } else {
+        static NSArray<NSString *> *markers;
+        static dispatch_once_t onceToken;
+        dispatch_once(&onceToken, ^{
+            markers = @[
+                @"using access module",
+                @"using stream_filter module",
+                @"using demux module",
+                @"using video decoder module",
+                @"using audio decoder module",
+                @"Buffering 0%",
+                @"Stream buffering done",
+                @"End of video preroll",
+                @"late picture",
+                @"PCR is called too late",
+                @"cannot open",
+                @"reconnecting",
+                @"HTTP/",
+                @"http2",
+                @"TLS",
+                @"end of stream",
+                @"prefetch",
+                @"videotoolbox",
+            ];
+        });
+        for (NSString *m in markers) {
+            if ([message rangeOfString:m options:NSCaseInsensitiveSearch].location != NSNotFound) {
+                keep = YES;
+                break;
+            }
+        }
+    }
+    if (!keep) {
+        return;
+    }
+    // Skip noisy per-frame or benign warnings.
+    if ([message containsString:@"Buffering "] && ![message containsString:@"Buffering 0%"] &&
+        ![message containsString:@"Buffering 100%"]) {
+        return;
+    }
+    @synchronized(self) {
+        if (_budget <= 0) {
+            return;
+        }
+        _budget--;
+    }
+    NSString *mod = context.module.length > 0 ? context.module : @"vlc";
+    const char *lvl = (level == kVLCLogLevelError) ? "E" : (level == kVLCLogLevelWarning ? "W" : "D");
+    XtreamLog(@"[VLC/%s/%@] %@", lvl, mod, message);
+}
+@end
+
 static void ActivateAudioSession(void) {
     AVAudioSession *session = AVAudioSession.sharedInstance;
     NSError *err = nil;
@@ -190,6 +283,17 @@ static XtreamPlayerViewController *gPlayerRef;
     CFAbsoluteTime _itemStartedAt;
     int _lastDisplayed;
     BOOL _firstDataLogged;
+    XtreamVLCLogger *_vlcLogger;
+    NSURL *_currentURL;
+    long long _fileSizeBytes;
+    BOOL _tracksLogged;
+    BOOL _speedProbeStarted;
+    BOOL _bufferingActive;
+    int _bufferCount;
+    CFAbsoluteTime _bufferStartedAt;
+    double _totalBufferSec;
+    CFAbsoluteTime _lastStatsAt;
+    VLCMediaPlayerState _lastPlayerState;
 }
 
 - (void)loadRequest:(NSDictionary *)request {
@@ -237,6 +341,8 @@ static XtreamPlayerViewController *gPlayerRef;
         [NSString stringWithFormat:@"--prefetch-read-size=%d", readBytes],
     ];
     _player = [[VLCMediaPlayer alloc] initWithOptions:vlcOptions];
+    _vlcLogger = [[XtreamVLCLogger alloc] init];
+    _player.libraryInstance.loggers = @[_vlcLogger];
     _player.delegate = self;
     _player.drawable = _videoView;
 
@@ -717,6 +823,22 @@ static XtreamPlayerViewController *gPlayerRef;
     }
     _reportedAt = CFAbsoluteTimeGetCurrent();
     _itemStartedAt = _reportedAt;
+    _lastStatsAt = _reportedAt;
+    _currentURL = url;
+    _fileSizeBytes = -1;
+    _tracksLogged = NO;
+    _speedProbeStarted = NO;
+    _bufferingActive = NO;
+    _bufferCount = 0;
+    _bufferStartedAt = 0;
+    _totalBufferSec = 0;
+    _lastPlayerState = VLCMediaPlayerStateStopped;
+    @synchronized(_vlcLogger) {
+        _vlcLogger.budget = 60;
+    }
+    if (!url.isFileURL) {
+        [self probeHeadForURL:url];
+    }
     _player.media = media;
     [_player play];
     _started = YES;
@@ -724,11 +846,114 @@ static XtreamPlayerViewController *gPlayerRef;
     _loaded = NO;
     _firstDataLogged = NO;
     _lastTime = 0;
+    _lastDisplayed = 0;
     _stalledTicks = 0;
     _upNextCard.hidden = YES;
     [self showLoading];
     [self refreshButtons];
     [self showControls];
+}
+
+// Lightweight HEAD request to learn file size, redirect host, range support, and server RTT.
+- (void)probeHeadForURL:(NSURL *)url {
+    NSMutableURLRequest *req = [NSMutableURLRequest requestWithURL:url
+                                                       cachePolicy:NSURLRequestReloadIgnoringLocalCacheData
+                                                   timeoutInterval:6.0];
+    req.HTTPMethod = @"HEAD";
+    CFAbsoluteTime t0 = CFAbsoluteTimeGetCurrent();
+    __weak typeof(self) weakSelf = self;
+    [[NSURLSession.sharedSession dataTaskWithRequest:req
+                                   completionHandler:^(NSData *data, NSURLResponse *response, NSError *error) {
+        double ms = (CFAbsoluteTimeGetCurrent() - t0) * 1000.0;
+        if (error) {
+            XtreamLog(@"Probe HEAD failed in %.0fms: %@", ms, error.localizedDescription);
+            return;
+        }
+        NSHTTPURLResponse *http = [response isKindOfClass:NSHTTPURLResponse.class] ? (NSHTTPURLResponse *)response : nil;
+        long long len = http ? http.expectedContentLength : -1;
+        NSString *host = response.URL.host ?: @"?";
+        NSString *ranges = http.allHeaderFields[@"Accept-Ranges"] ?: http.allHeaderFields[@"accept-ranges"] ?: @"?";
+        NSString *ctype = http.MIMEType ?: @"?";
+        XtreamLog(@"Probe HEAD: status=%ld host=%@ size=%.1fMB ranges=%@ type=%@ in %.0fms",
+                  (long)(http ? http.statusCode : 0), host, len > 0 ? len / (1024.0 * 1024.0) : -1.0, ranges, ctype, ms);
+        if (len > 0) {
+            dispatch_async(dispatch_get_main_queue(), ^{
+                XtreamPlayerViewController *strong = weakSelf;
+                if (strong && [strong->_currentURL isEqual:url]) {
+                    strong->_fileSizeBytes = len;
+                }
+            });
+        }
+    }] resume];
+}
+
+// Measures raw CDN download speed using iOS NSURLSession (2 MB range GET) when a stall happens,
+// so we can compare native iOS throughput against VLC's HTTP reader.
+- (void)probeSpeedForURL:(NSURL *)url {
+    if (!url || url.isFileURL || _speedProbeStarted) {
+        return;
+    }
+    _speedProbeStarted = YES;
+    NSMutableURLRequest *req = [NSMutableURLRequest requestWithURL:url
+                                                       cachePolicy:NSURLRequestReloadIgnoringLocalCacheData
+                                                   timeoutInterval:12.0];
+    req.HTTPMethod = @"GET";
+    [req setValue:@"bytes=0-2097151" forHTTPHeaderField:@"Range"];
+    CFAbsoluteTime t0 = CFAbsoluteTimeGetCurrent();
+    [[NSURLSession.sharedSession dataTaskWithRequest:req
+                                   completionHandler:^(NSData *data, NSURLResponse *response, NSError *error) {
+        double sec = CFAbsoluteTimeGetCurrent() - t0;
+        if (error) {
+            XtreamLog(@"Probe 2MB URLSession failed in %.2fs: %@", sec, error.localizedDescription);
+            return;
+        }
+        NSHTTPURLResponse *http = [response isKindOfClass:NSHTTPURLResponse.class] ? (NSHTTPURLResponse *)response : nil;
+        double mb = data.length / (1024.0 * 1024.0);
+        double mbps = sec > 0.001 ? (data.length * 8.0 / 1000000.0) / sec : 0.0;
+        XtreamLog(@"Probe 2MB URLSession: %.1fMbps (%.2fMB in %.2fs, status=%ld, host=%@)",
+                  mbps, mb, sec, (long)(http ? http.statusCode : 0), response.URL.host ?: @"?");
+    }] resume];
+}
+
+- (void)logTracksIfReady:(int)lengthMs {
+    if (_tracksLogged) {
+        return;
+    }
+    NSArray *tracks = _player.media.tracksInformation;
+    if (tracks.count == 0) {
+        return;
+    }
+    _tracksLogged = YES;
+    NSMutableArray<NSString *> *parts = [NSMutableArray array];
+    for (NSDictionary *t in tracks) {
+        if (![t isKindOfClass:NSDictionary.class]) {
+            continue;
+        }
+        NSString *type = t[VLCMediaTracksInformationType];
+        uint32_t fourcc = [t[VLCMediaTracksInformationCodec] unsignedIntValue];
+        NSString *codec = FourCCToString(fourcc);
+        int bitrate = [t[VLCMediaTracksInformationBitrate] intValue];
+        if ([type isEqualToString:VLCMediaTracksInformationTypeVideo]) {
+            int w = [t[VLCMediaTracksInformationVideoWidth] intValue];
+            int h = [t[VLCMediaTracksInformationVideoHeight] intValue];
+            int fn = [t[VLCMediaTracksInformationFrameRate] intValue];
+            int fd = [t[VLCMediaTracksInformationFrameRateDenominator] intValue];
+            double fps = (fd > 0) ? ((double)fn / (double)fd) : 0.0;
+            [parts addObject:[NSString stringWithFormat:@"V:%@ %dx%d %.2ffps %.1fMbps",
+                              codec, w, h, fps, bitrate / 1000000.0]];
+        } else if ([type isEqualToString:VLCMediaTracksInformationTypeAudio]) {
+            int ch = [t[VLCMediaTracksInformationAudioChannelsNumber] intValue];
+            int rate = [t[VLCMediaTracksInformationAudioRate] intValue];
+            [parts addObject:[NSString stringWithFormat:@"A:%@ %dch %dHz %.0fkbps",
+                              codec, ch, rate, bitrate / 1000.0]];
+        }
+    }
+    double fileMbps = (_fileSizeBytes > 0 && lengthMs > 0)
+        ? ((double)_fileSizeBytes * 8.0 / ((double)lengthMs / 1000.0) / 1000000.0)
+        : 0.0;
+    XtreamLog(@"Tracks: [%@] dur=%@ file=%.1fMB avgBitrate=%.1fMbps",
+              [parts componentsJoinedByString:@", "], FormatTime(lengthMs),
+              _fileSizeBytes > 0 ? _fileSizeBytes / (1024.0 * 1024.0) : -1.0, fileMbps);
 }
 
 // Tells Rust where playback is, so it can resume there later (on any device).
@@ -877,12 +1102,26 @@ static XtreamPlayerViewController *gPlayerRef;
 
     int length = _player.media.length.intValue;
     int time = _player.time.intValue;
+    if (_bufferingActive && _bufferStartedAt > 0) {
+        _totalBufferSec += CFAbsoluteTimeGetCurrent() - _bufferStartedAt;
+        _bufferingActive = NO;
+    }
+    VLCMediaStats endStats = _player.media.statistics;
+    double wallSec = _itemStartedAt > 0 ? (CFAbsoluteTimeGetCurrent() - _itemStartedAt) : 0.0;
+    double avgInMbps = wallSec > 0.5 ? ((double)endStats.readBytes * 8.0 / 1000000.0) / wallSec : 0.0;
+    double fileMbps = (_fileSizeBytes > 0 && length > 0)
+        ? ((double)_fileSizeBytes * 8.0 / ((double)length / 1000.0) / 1000000.0) : 0.0;
+    XtreamLog(@"Summary: wall=%.1fs pos=%@/%@ bufs=%d totalBuf=%.1fs avgIn=%.1fMbps fileBitrate=%.1fMbps read=%.1fMB demuxRead=%.1fMB disp=%d lost=%d",
+              wallSec, FormatTime(time), FormatTime(length), _bufferCount, _totalBufferSec, avgInMbps, fileMbps,
+              endStats.readBytes / (1024.0 * 1024.0), endStats.demuxReadBytes / (1024.0 * 1024.0),
+              endStats.displayedPictures, endStats.lostPictures);
     long idx = (long)_index;
     BOOL shouldReportTime = !_live && _items.count > 0 && length > 0;
 
     VLCMediaPlayer *player = _player;
     _player = nil;
     player.delegate = nil;
+    player.libraryInstance.loggers = nil;
     // Pause and detach the drawable on the main thread before stopping on a background queue, so
     // VLCKit's video output teardown cannot race with UIKit dismissal or deadlock the main thread.
     [player pause];
@@ -968,26 +1207,57 @@ static XtreamPlayerViewController *gPlayerRef;
     if ((moving && (_loaded || videoReady)) || capped) {
         if (!_loaded) {
             double elapsed = CFAbsoluteTimeGetCurrent() - _itemStartedAt;
-            XtreamLog(@"%@ at %.2fs (%.0fx%.0f, in=%.1fMbps, demux=%.1fMbps, disp=%d, lost=%d)",
+            XtreamLog(@"%@ at %.2fs (%.0fx%.0f, in=%.1fMbps, demux=%.1fMbps, read=%.1fMB, demuxRead=%.1fMB, disp=%d, lost=%d)",
                       capped && !videoReady ? @"Cover released (3s cap, no frame yet)" : @"First frame",
                       elapsed, videoSize.width, videoSize.height, stats.inputBitrate * 8.0, stats.demuxBitrate * 8.0,
+                      stats.readBytes / (1024.0 * 1024.0), stats.demuxReadBytes / (1024.0 * 1024.0),
                       stats.displayedPictures, stats.lostPictures);
             [self markLoaded];
             [self hideLoading];
-        } else if (_loadingVisible) {
-            [self hideLoading];
+        } else {
+            if (_bufferingActive) {
+                double dur = CFAbsoluteTimeGetCurrent() - _bufferStartedAt;
+                _totalBufferSec += dur;
+                _bufferingActive = NO;
+                double aheadMB = (stats.readBytes - stats.demuxReadBytes) / (1024.0 * 1024.0);
+                XtreamLog(@"Buffer #%d ended after %.2fs at %@ (in=%.1fMbps, demux=%.1fMbps, ahead=%.1fMB)",
+                          _bufferCount, dur, FormatTime(time), stats.inputBitrate * 8.0, stats.demuxBitrate * 8.0, aheadMB);
+            }
+            if (_loadingVisible) {
+                [self hideLoading];
+            }
         }
     } else if (playing && _loaded && _stalledTicks >= 6) {
         // Three seconds with neither the clock nor the picture moving: a real stall.
         if (_stalledTicks == 6) {
-            XtreamLog(@"Stall at %@ (in=%.1fMbps, demux=%.1fMbps, read=%dMB, disp=%d, lost=%d, avail=%zuMB)",
-                      FormatTime(time), stats.inputBitrate * 8.0, stats.demuxBitrate * 8.0,
-                      stats.readBytes / (1024 * 1024), stats.displayedPictures, stats.lostPictures,
+            if (!_bufferingActive) {
+                _bufferingActive = YES;
+                _bufferCount++;
+                _bufferStartedAt = CFAbsoluteTimeGetCurrent();
+            }
+            double aheadMB = (stats.readBytes - stats.demuxReadBytes) / (1024.0 * 1024.0);
+            XtreamLog(@"Stall #%d at %@ (in=%.1fMbps, demux=%.1fMbps, read=%.1fMB, demuxRead=%.1fMB, ahead=%.1fMB, disp=%d, lost=%d, decV=%d, lostA=%d, avail=%zuMB)",
+                      _bufferCount, FormatTime(time), stats.inputBitrate * 8.0, stats.demuxBitrate * 8.0,
+                      stats.readBytes / (1024.0 * 1024.0), stats.demuxReadBytes / (1024.0 * 1024.0), aheadMB,
+                      stats.displayedPictures, stats.lostPictures, stats.decodedVideo, stats.lostAudioBuffers,
                       os_proc_available_memory() / (1024 * 1024));
+            [self probeSpeedForURL:_currentURL];
         }
         [self showLoading];
     } else if (!playing && _loaded && _loadingVisible) {
         [self hideLoading];
+    }
+    if (_loaded) {
+        [self logTracksIfReady:length];
+        CFAbsoluteTime now = CFAbsoluteTimeGetCurrent();
+        if (now - _lastStatsAt >= 5.0) {
+            _lastStatsAt = now;
+            double aheadMB = (stats.readBytes - stats.demuxReadBytes) / (1024.0 * 1024.0);
+            XtreamLog(@"Stats @ %@: in=%.1fMbps demux=%.1fMbps read=%.1fMB demuxRead=%.1fMB ahead=%.1fMB disp=%d lost=%d decV=%d lostA=%d bufs=%d",
+                      FormatTime(time), stats.inputBitrate * 8.0, stats.demuxBitrate * 8.0,
+                      stats.readBytes / (1024.0 * 1024.0), stats.demuxReadBytes / (1024.0 * 1024.0), aheadMB,
+                      stats.displayedPictures, stats.lostPictures, stats.decodedVideo, stats.lostAudioBuffers, _bufferCount);
+        }
     }
     _lastTime = time;
     // The card counts down the last seconds of an episode (not live, and only with a next one).
@@ -1101,13 +1371,18 @@ static XtreamPlayerViewController *gPlayerRef;
 #ifdef DEBUG
     NSLog(@"[xtream-vlc] state=%ld playing=%d seekable=%d", (long)_player.state, _player.isPlaying, _player.isSeekable);
 #endif
-    switch (_player.state) {
+    VLCMediaPlayerState st = _player.state;
+    BOOL stateChanged = (st != _lastPlayerState);
+    _lastPlayerState = st;
+    switch (st) {
         case VLCMediaPlayerStateOpening:
         case VLCMediaPlayerStateBuffering:
             // Once the video is going, stalls are judged by the position (see tick).
             if (!_loaded) {
-                XtreamLog(@"Startup state %@ at %.2fs", _player.state == VLCMediaPlayerStateOpening ? @"opening" : @"buffering",
-                          CFAbsoluteTimeGetCurrent() - _itemStartedAt);
+                if (stateChanged) {
+                    XtreamLog(@"Startup state %@ at %.2fs", st == VLCMediaPlayerStateOpening ? @"opening" : @"buffering",
+                              CFAbsoluteTimeGetCurrent() - _itemStartedAt);
+                }
                 [self showLoading];
             }
             break;
@@ -1115,7 +1390,7 @@ static XtreamPlayerViewController *gPlayerRef;
             // The loading screen goes once the position moves (see tick), not on this state, so a
             // stall that VLC reports as "playing" keeps the title flashing.
             _statusLabel.text = @"";
-            if (!_loaded) {
+            if (!_loaded && stateChanged) {
                 XtreamLog(@"Startup state playing at %.2fs", CFAbsoluteTimeGetCurrent() - _itemStartedAt);
             }
             [self showControls];
