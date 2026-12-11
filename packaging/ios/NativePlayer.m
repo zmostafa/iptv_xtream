@@ -961,10 +961,15 @@ static XtreamPlayerViewController *gPlayerRef;
     } else if (playing) {
         _stalledTicks++;
     }
-    if (moving && (_loaded || videoReady)) {
+    // The cover never holds longer than 3 s at start: once VLC is playing, it is released even
+    // if the first frame has not arrived yet (the user accepted a short start with a brief black frame).
+    double sinceStart = CFAbsoluteTimeGetCurrent() - _itemStartedAt;
+    BOOL capped = !_loaded && playing && sinceStart >= 3.0;
+    if ((moving && (_loaded || videoReady)) || capped) {
         if (!_loaded) {
             double elapsed = CFAbsoluteTimeGetCurrent() - _itemStartedAt;
-            XtreamLog(@"First frame in %.2fs (%.0fx%.0f, in=%.1fMbps, demux=%.1fMbps, disp=%d, lost=%d)",
+            XtreamLog(@"%@ at %.2fs (%.0fx%.0f, in=%.1fMbps, demux=%.1fMbps, disp=%d, lost=%d)",
+                      capped && !videoReady ? @"Cover released (3s cap, no frame yet)" : @"First frame",
                       elapsed, videoSize.width, videoSize.height, stats.inputBitrate * 8.0, stats.demuxBitrate * 8.0,
                       stats.displayedPictures, stats.lostPictures);
             [self markLoaded];
