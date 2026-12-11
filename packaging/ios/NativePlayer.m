@@ -695,29 +695,24 @@ static XtreamPlayerViewController *gPlayerRef;
     VLCLibrary.sharedLibrary.debugLoggingLevel = 3;
 #endif
     VLCMedia *media = [VLCMedia mediaWithURL:url];
-    // Pick network-caching dynamically from device RAM and currently available memory so high-RAM
-    // iPads buffer generously for high-bitrate debrid streams while 2 GB devices (e.g. iPad 6)
-    // stay well clear of iOS jetsam kills and fall back if memory gets tight.
+    // VLCKit fills `network-caching` BEFORE outputting the first frame (unlike mpv's background
+    // read-ahead), so keep it moderate so streams start quickly while still absorbing Wi-Fi jitter.
     unsigned long long totalMB = NSProcessInfo.processInfo.physicalMemory / (1024 * 1024);
     size_t availMB = os_proc_available_memory() / (1024 * 1024);
+    BOOL tight = _lowMemory || (availMB > 0 && availMB < 250);
     int cachingMs;
-    if (_lowMemory || availMB < 250) {
-        cachingMs = _live ? 2000 : 2000;
+    if (tight) {
+        cachingMs = _live ? 2000 : 1500;
     } else if (_live) {
-        cachingMs = totalMB >= 3500 ? 4000 : 3000;
-    } else if (totalMB >= 5500 && availMB >= 1200) {
-        cachingMs = 15000;
-    } else if (totalMB >= 3500 && availMB >= 600) {
-        cachingMs = 8000;
+        cachingMs = 3000;
+    } else if (totalMB >= 3500) {
+        cachingMs = 4500;
     } else {
-        cachingMs = 5000;
+        cachingMs = 3000;
     }
     XtreamLog(@"Starting %@ item (caching=%dms, ram=%lluMB, avail=%zuMB, lowMem=%d)",
               _live ? @"live" : @"vod", cachingMs, totalMB, availMB, _lowMemory);
-    [media addOptions:@{
-        @"network-caching": @(cachingMs),
-        @"http-reconnect": @YES,
-    }];
+    [media addOptions:@{@"network-caching": @(cachingMs)}];
     double resume = [item[@"resume"] doubleValue];
     if (!_live && resume > 0) {
         [media addOptions:@{@"start-time": @(resume)}];
