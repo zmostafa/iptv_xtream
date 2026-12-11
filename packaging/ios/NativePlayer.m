@@ -7,6 +7,7 @@
 #import <MobileVLCKit/MobileVLCKit.h>
 #import <UIKit/UIKit.h>
 #import <UniformTypeIdentifiers/UniformTypeIdentifiers.h>
+#import <os/proc.h>
 
 // Implemented in Rust (src/ios.rs).
 extern void xtream_native_progress(long index, double position, double duration, int closed);
@@ -184,6 +185,7 @@ static XtreamPlayerViewController *gPlayerRef;
     BOOL _started;
     BOOL _closing;
     BOOL _wasPlayingBeforeInterruption;
+    BOOL _lowMemory;
     CFAbsoluteTime _reportedAt;
 }
 
@@ -693,8 +695,29 @@ static XtreamPlayerViewController *gPlayerRef;
     VLCLibrary.sharedLibrary.debugLoggingLevel = 3;
 #endif
     VLCMedia *media = [VLCMedia mediaWithURL:url];
-    // IPTV servers are slow to start and drop connections; give the buffer some room.
-    [media addOptions:@{@"network-caching": @(_live ? 3000 : 1500)}];
+    // Pick network-caching dynamically from device RAM and currently available memory so high-RAM
+    // iPads buffer generously for high-bitrate debrid streams while 2 GB devices (e.g. iPad 6)
+    // stay well clear of iOS jetsam kills and fall back if memory gets tight.
+    unsigned long long totalMB = NSProcessInfo.processInfo.physicalMemory / (1024 * 1024);
+    size_t availMB = os_proc_available_memory() / (1024 * 1024);
+    int cachingMs;
+    if (_lowMemory || availMB < 250) {
+        cachingMs = _live ? 2000 : 2000;
+    } else if (_live) {
+        cachingMs = totalMB >= 3500 ? 4000 : 3000;
+    } else if (totalMB >= 5500 && availMB >= 1200) {
+        cachingMs = 15000;
+    } else if (totalMB >= 3500 && availMB >= 600) {
+        cachingMs = 8000;
+    } else {
+        cachingMs = 5000;
+    }
+    XtreamLog(@"Starting %@ item (caching=%dms, ram=%lluMB, avail=%zuMB, lowMem=%d)",
+              _live ? @"live" : @"vod", cachingMs, totalMB, availMB, _lowMemory);
+    [media addOptions:@{
+        @"network-caching": @(cachingMs),
+        @"http-reconnect": @YES,
+    }];
     double resume = [item[@"resume"] doubleValue];
     if (!_live && resume > 0) {
         [media addOptions:@{@"start-time": @(resume)}];
@@ -818,6 +841,13 @@ static XtreamPlayerViewController *gPlayerRef;
         ActivateAudioSession();
         _player.audio.muted = NO;
     }
+}
+
+- (void)didReceiveMemoryWarning {
+    [super didReceiveMemoryWarning];
+    _lowMemory = YES;
+    XtreamLog(@"Memory warning received (avail=%zuMB); next stream will use smaller buffer",
+              os_proc_available_memory() / (1024 * 1024));
 }
 
 - (void)dealloc {
