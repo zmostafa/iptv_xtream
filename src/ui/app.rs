@@ -647,6 +647,7 @@ impl App {
                         title: c.name.clone(),
                         watch_id: None,
                         resume: 0.0,
+                        thumbnail: String::new(),
                     })
                     .collect(),
                 start,
@@ -671,13 +672,20 @@ impl App {
     }
 
     /// Plays a season from `start`, so next/previous move between episodes.
-    pub fn play_episodes(self: &Rc<Self>, series: &SeriesInfo, episodes: &[Episode], start: usize) {
+    pub fn play_episodes(
+        self: &Rc<Self>,
+        series: &SeriesInfo,
+        episodes: &[Episode],
+        thumbs: &[Option<String>],
+        start: usize,
+    ) {
         self.db
             .save_recently_watched_serie(series.category_id.as_deref().unwrap_or_default(), series.series_id);
         let api = self.api.borrow().clone();
         let items = episodes
             .iter()
-            .map(|episode| PlayItem {
+            .enumerate()
+            .map(|(i, episode)| PlayItem {
                 url: self
                     .db
                     .get_download_path(episode.numeric_id())
@@ -685,6 +693,11 @@ impl App {
                 title: episode_title(&series.name, episode),
                 watch_id: Some(episode.numeric_id()),
                 resume: 0.0,
+                thumbnail: thumbs
+                    .get(i)
+                    .and_then(|t| t.clone())
+                    .or_else(|| episode.info.thumbnail().map(str::to_owned))
+                    .unwrap_or_default(),
             })
             .collect();
         self.play(PlayRequest {
@@ -698,11 +711,13 @@ impl App {
     }
 
     #[cfg_attr(not(target_os = "ios"), allow(dead_code))]
-    /// Position reports from the iOS player (every few seconds and when it closes).
+    /// Position reports from the iOS player (on episode start, every few seconds, and on close).
     pub fn player_progress(self: &Rc<Self>, index: usize, position: f64, duration: f64, closed: bool) {
         if let Some(request) = self.player.current_request().filter(|r| !r.live) {
             if let Some(id) = request.items.get(index).and_then(|i| i.watch_id) {
-                self.db.save_resume(id, position, duration);
+                if duration > 0.0 {
+                    self.db.save_resume(id, position, duration);
+                }
                 self.db.save_watched(id);
             }
         }
@@ -710,6 +725,7 @@ impl App {
             self.db.flush();
             if matches!(*self.route.borrow(), Route::Details(_)) {
                 self.render_header();
+                self.render_episodes();
             }
             self.sync_soon();
         }

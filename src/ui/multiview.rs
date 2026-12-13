@@ -55,6 +55,7 @@ impl App {
                 title: c.name.trim().to_string(),
                 watch_id: None,
                 resume: 0.0,
+                thumbnail: String::new(),
             })
             .collect();
         let names: Vec<SharedString> = channels.iter().map(|c| c.name.trim().into()).collect();

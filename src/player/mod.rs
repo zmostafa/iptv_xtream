@@ -14,6 +14,8 @@ pub struct PlayItem {
     pub watch_id: Option<u32>,
     /// Seconds to resume from (0 = start), filled in from saved positions before playing.
     pub resume: f64,
+    /// Episode thumbnail URL shown on the "up next" card (empty when unknown).
+    pub thumbnail: String,
 }
 
 /// What the player shows while a video opens or buffers: the title's backdrop, dimmed, with its
@@ -67,6 +69,7 @@ impl PlayRequest {
                 title: title.clone(),
                 watch_id,
                 resume: 0.0,
+                thumbnail: String::new(),
             }],
             title,
             start: 0,
@@ -187,6 +190,7 @@ mod tests {
             title: "S01E05 · The One with the East German Laundry Detergent".into(),
             watch_id: Some(2),
             resume: 0.0,
+            thumbnail: String::new(),
         });
         assert_eq!(series.episode_label(0), "S01E04 · The One with George Stephanopoulos");
         assert_eq!(series.episode_label(1), "S01E05 · The One with the East German Laundry Detergent");

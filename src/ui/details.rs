@@ -927,7 +927,7 @@ impl App {
     }
 
     pub fn play_episode(self: &Rc<Self>, index: usize) {
-        let (series, episodes, start) = {
+        let (series, episodes, thumbs, start) = {
             let details = self.details.borrow();
             let Some(DetailsState {
                 target: Target::Series(series),
@@ -939,19 +939,21 @@ impl App {
                 self.episode_sources(index);
                 return;
             };
-            let available: Vec<(usize, Episode)> = episodes
+            let available: Vec<(usize, Episode, Option<String>)> = episodes
                 .iter()
                 .enumerate()
-                .filter_map(|(i, e)| e.provider.clone().map(|p| (i, p)))
+                .filter_map(|(i, e)| e.provider.clone().map(|p| (i, p, e.thumb.clone())))
                 .collect();
-            let Some(start) = available.iter().position(|(i, _)| *i == index) else {
+            let Some(start) = available.iter().position(|(i, _, _)| *i == index) else {
                 drop(details);
                 self.episode_sources(index);
                 return;
             };
-            (series.clone(), available.into_iter().map(|(_, e)| e).collect::<Vec<_>>(), start)
+            let eps = available.iter().map(|(_, e, _)| e.clone()).collect::<Vec<_>>();
+            let ths = available.into_iter().map(|(_, _, t)| t).collect::<Vec<_>>();
+            (series.clone(), eps, ths, start)
         };
-        self.play_episodes(&series, &episodes, start);
+        self.play_episodes(&series, &episodes, &thumbs, start);
         if let Some(model) = self.details.borrow().as_ref().and_then(|d| d.episodes_model.clone()) {
             if let Some(mut row) = model.row_data(index) {
                 row.watched = true;

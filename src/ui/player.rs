@@ -327,14 +327,31 @@ impl Player {
                     return None;
                 }
                 let remaining = crate::player::up_next_remaining(status.position, status.duration, crate::player::up_next_seconds())?;
-                Some((remaining, r.up_next_label(status.playlist_pos + 1)))
+                let next_pos = status.playlist_pos + 1;
+                let thumb = r.current_item(next_pos).map(|i| i.thumbnail.clone()).unwrap_or_default();
+                Some((remaining, r.up_next_label(next_pos), thumb))
             });
             match up_next {
-                Some((remaining, label)) => {
+                Some((remaining, label, thumb)) => {
+                    let changed = store.get_player_up_next().as_str() != label;
                     store.set_player_up_next(label.into());
                     store.set_player_up_next_seconds(remaining.ceil() as i32);
+                    if changed {
+                        store.set_player_up_next_thumb(Default::default());
+                        if !thumb.is_empty() {
+                            let weak = ui.as_weak();
+                            super::images::with(&thumb, super::images::ImageSize::Thumb, move |image| {
+                                if let Some(ui) = weak.upgrade() {
+                                    ui.global::<Store>().set_player_up_next_thumb(image);
+                                }
+                            });
+                        }
+                    }
                 }
-                None if !store.get_player_up_next().is_empty() => store.set_player_up_next("".into()),
+                None if !store.get_player_up_next().is_empty() => {
+                    store.set_player_up_next("".into());
+                    store.set_player_up_next_thumb(Default::default());
+                }
                 None => {}
             }
 

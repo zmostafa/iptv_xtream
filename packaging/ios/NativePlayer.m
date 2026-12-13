@@ -265,8 +265,10 @@ static XtreamPlayerViewController *gPlayerRef;
 
     // "Up next" card: shown in the last seconds of an episode, before the next one starts.
     UIView *_upNextCard;
+    UIImageView *_upNextThumbView;
     UILabel *_upNextCountLabel;
     UILabel *_upNextTitleLabel;
+    NSInteger _upNextThumbIndex;
     int _upNextSeconds;
 
     NSString *_heading;
@@ -605,6 +607,7 @@ static XtreamPlayerViewController *gPlayerRef;
 }
 
 - (void)buildUpNextCard {
+    _upNextThumbIndex = -1;
     _upNextCard = [[UIView alloc] init];
     _upNextCard.backgroundColor = [UIColor colorWithWhite:0 alpha:0.85];
     _upNextCard.layer.cornerRadius = 12;
@@ -613,6 +616,14 @@ static XtreamPlayerViewController *gPlayerRef;
     _upNextCard.hidden = YES;
     _upNextCard.translatesAutoresizingMaskIntoConstraints = NO;
     [self.view addSubview:_upNextCard];
+
+    _upNextThumbView = [[UIImageView alloc] init];
+    _upNextThumbView.contentMode = UIViewContentModeScaleAspectFill;
+    _upNextThumbView.clipsToBounds = YES;
+    _upNextThumbView.layer.cornerRadius = 6;
+    _upNextThumbView.backgroundColor = [UIColor colorWithWhite:1 alpha:0.08];
+    _upNextThumbView.hidden = YES;
+    _upNextThumbView.translatesAutoresizingMaskIntoConstraints = NO;
 
     _upNextCountLabel = [[UILabel alloc] init];
     _upNextCountLabel.font = [UIFont systemFontOfSize:12 weight:UIFontWeightMedium];
@@ -632,35 +643,56 @@ static XtreamPlayerViewController *gPlayerRef;
     playNow.contentEdgeInsets = UIEdgeInsetsMake(4, 14, 4, 14);
     [playNow addTarget:self action:@selector(nextItem) forControlEvents:UIControlEventTouchUpInside];
 
-    UIStackView *stack = [[UIStackView alloc] initWithArrangedSubviews:@[_upNextCountLabel, _upNextTitleLabel, playNow]];
-    stack.axis = UILayoutConstraintAxisVertical;
-    stack.alignment = UIStackViewAlignmentLeading;
-    stack.spacing = 4;
-    stack.translatesAutoresizingMaskIntoConstraints = NO;
-    [_upNextCard addSubview:stack];
+    UIStackView *textStack = [[UIStackView alloc] initWithArrangedSubviews:@[_upNextCountLabel, _upNextTitleLabel, playNow]];
+    textStack.axis = UILayoutConstraintAxisVertical;
+    textStack.alignment = UIStackViewAlignmentLeading;
+    textStack.spacing = 4;
+
+    UIStackView *row = [[UIStackView alloc] initWithArrangedSubviews:@[_upNextThumbView, textStack]];
+    row.axis = UILayoutConstraintAxisHorizontal;
+    row.alignment = UIStackViewAlignmentCenter;
+    row.spacing = 12;
+    row.translatesAutoresizingMaskIntoConstraints = NO;
+    [_upNextCard addSubview:row];
 
     [NSLayoutConstraint activateConstraints:@[
         [_upNextCard.trailingAnchor constraintEqualToAnchor:self.view.safeAreaLayoutGuide.trailingAnchor constant:-24],
         [_upNextCard.bottomAnchor constraintEqualToAnchor:self.view.safeAreaLayoutGuide.bottomAnchor constant:-120],
-        [_upNextCard.widthAnchor constraintEqualToConstant:300],
-        [stack.leadingAnchor constraintEqualToAnchor:_upNextCard.leadingAnchor constant:14],
-        [stack.trailingAnchor constraintEqualToAnchor:_upNextCard.trailingAnchor constant:-14],
-        [stack.topAnchor constraintEqualToAnchor:_upNextCard.topAnchor constant:12],
-        [stack.bottomAnchor constraintEqualToAnchor:_upNextCard.bottomAnchor constant:-12],
+        [_upNextCard.widthAnchor constraintEqualToConstant:360],
+        [_upNextThumbView.widthAnchor constraintEqualToConstant:104],
+        [_upNextThumbView.heightAnchor constraintEqualToConstant:58],
+        [row.leadingAnchor constraintEqualToAnchor:_upNextCard.leadingAnchor constant:14],
+        [row.trailingAnchor constraintEqualToAnchor:_upNextCard.trailingAnchor constant:-14],
+        [row.topAnchor constraintEqualToAnchor:_upNextCard.topAnchor constant:12],
+        [row.bottomAnchor constraintEqualToAnchor:_upNextCard.bottomAnchor constant:-12],
     ]];
 }
 
-// Shows the "up next" card with the countdown, or hides it.
+// Shows the "up next" card with the countdown and next episode thumbnail, or hides it.
 - (void)setUpNextRemaining:(double)remaining {
     if (remaining <= 0 || _index + 1 >= (NSInteger)_items.count) {
         _upNextCard.hidden = YES;
         return;
     }
-    NSDictionary *next = _items[_index + 1];
+    NSInteger nextIndex = _index + 1;
+    NSDictionary *next = _items[nextIndex];
     NSString *subtitle = [next[@"subtitle"] isKindOfClass:NSString.class] ? next[@"subtitle"] : @"";
     NSString *title = subtitle.length > 0 ? subtitle : ([next[@"title"] isKindOfClass:NSString.class] ? next[@"title"] : @"");
     _upNextTitleLabel.text = title.length > 0 ? title : @"Next episode";
     _upNextCountLabel.text = [NSString stringWithFormat:@"Up next in %d s", (int)ceil(remaining)];
+    if (_upNextThumbIndex != nextIndex) {
+        _upNextThumbIndex = nextIndex;
+        _upNextThumbView.image = nil;
+        _upNextThumbView.hidden = YES;
+        __weak typeof(self) weakSelf = self;
+        LoadArtwork(next[@"thumbnail"], ^(UIImage *image) {
+            XtreamPlayerViewController *me = weakSelf;
+            if (me && me->_upNextThumbIndex == nextIndex) {
+                me->_upNextThumbView.image = image;
+                me->_upNextThumbView.hidden = NO;
+            }
+        });
+    }
     _upNextCard.hidden = NO;
 }
 
@@ -854,7 +886,12 @@ static XtreamPlayerViewController *gPlayerRef;
     _lastTime = 0;
     _lastDisplayed = 0;
     _stalledTicks = 0;
+    _upNextThumbIndex = -1;
     _upNextCard.hidden = YES;
+    if (!_live) {
+        // Mark this episode watched immediately (including when auto-advancing to the next one).
+        xtream_native_progress((long)_index, 0, 0, 0);
+    }
     [self showLoading];
     [self refreshButtons];
 }

@@ -14,6 +14,10 @@ extern "C" {
 
 /// Presents the player for `request` (or replaces what it is playing).
 pub fn play(request: &PlayRequest) -> Result<(), String> {
+    let image = |url: &str, size| {
+        let file = crate::ui::cached_image_file(url, size).map(|p| p.to_string_lossy().into_owned());
+        serde_json::json!({ "url": url, "file": file.unwrap_or_default() })
+    };
     let items: Vec<_> = request
         .items
         .iter()
@@ -24,13 +28,10 @@ pub fn play(request: &PlayRequest) -> Result<(), String> {
                 "title": item.title,
                 "subtitle": request.episode_label(i as i64),
                 "resume": item.resume,
+                "thumbnail": image(&item.thumbnail, crate::ui::ImageSize::Thumb),
             })
         })
         .collect();
-    let image = |url: &str, size| {
-        let file = crate::ui::cached_image_file(url, size).map(|p| p.to_string_lossy().into_owned());
-        serde_json::json!({ "url": url, "file": file.unwrap_or_default() })
-    };
     let json = serde_json::json!({
         "title": request.title,
         "backdrop": image(&request.artwork.backdrop, crate::ui::ImageSize::Backdrop),
