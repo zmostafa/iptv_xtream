@@ -6,7 +6,7 @@ import { BufferingOverlay } from "../buffering_overlay.slint";
 
 export component PlayerPage inherits Rectangle {
     background: black;
-    property <bool> controls-visible: true;
+    property <bool> controls-visible: false;
     property <bool> seeking;
 
     function poke() {
@@ -17,7 +17,7 @@ export component PlayerPage inherits Rectangle {
 
     hide-timer := Timer {
         interval: 3s;
-        running: true;
+        running: false;
         triggered => {
             if (!Store.player-paused && !root.seeking && !controls-touch.has-hover) {
                 root.controls-visible = false;

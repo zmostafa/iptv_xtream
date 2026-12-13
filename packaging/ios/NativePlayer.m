@@ -331,6 +331,9 @@ static XtreamPlayerViewController *gPlayerRef;
     _videoView.autoresizingMask = UIViewAutoresizingFlexibleWidth | UIViewAutoresizingFlexibleHeight;
     [self.view addSubview:_videoView];
     [_videoView addGestureRecognizer:[[UITapGestureRecognizer alloc] initWithTarget:self action:@selector(toggleControls)]];
+    if (@available(iOS 13.4, *)) {
+        [_videoView addGestureRecognizer:[[UIHoverGestureRecognizer alloc] initWithTarget:self action:@selector(handleHover:)]];
+    }
 
     unsigned long long totalMB = NSProcessInfo.processInfo.physicalMemory / (1024 * 1024);
     int prefetchKB = totalMB >= 3500 ? 65536 : 32768;
@@ -362,7 +365,8 @@ static XtreamPlayerViewController *gPlayerRef;
         [_statusLabel.widthAnchor constraintLessThanOrEqualToAnchor:self.view.widthAnchor multiplier:0.8],
     ]];
 
-    _controlsVisible = YES;
+    _controlsVisible = NO;
+    _controls.alpha = 0;
     _ticker = [NSTimer scheduledTimerWithTimeInterval:0.5 target:self selector:@selector(tick) userInfo:nil repeats:YES];
     [self applyArtwork];
     [self startCurrentItem];
@@ -853,7 +857,6 @@ static XtreamPlayerViewController *gPlayerRef;
     _upNextCard.hidden = YES;
     [self showLoading];
     [self refreshButtons];
-    [self showControls];
 }
 
 // Lightweight HEAD request to learn file size, redirect host, range support, and server RTT.
@@ -1299,6 +1302,17 @@ static XtreamPlayerViewController *gPlayerRef;
     [self showControls];
 }
 
+- (void)handleHover:(UIHoverGestureRecognizer *)hover API_AVAILABLE(ios(13.4)) {
+    if (hover.state == UIGestureRecognizerStateBegan || hover.state == UIGestureRecognizerStateChanged) {
+        [self showControls];
+    }
+}
+
+- (void)pressesBegan:(NSSet<UIPress *> *)presses withEvent:(UIPressesEvent *)event {
+    [self showControls];
+    [super pressesBegan:presses withEvent:event];
+}
+
 - (void)toggleControls {
     if (_controlsVisible) {
         [self hideControls];
@@ -1317,7 +1331,7 @@ static XtreamPlayerViewController *gPlayerRef;
 }
 
 - (void)hideControls {
-    if (!_player.isPlaying || _scrubbing) {
+    if ((_loaded && !_player.isPlaying) || _scrubbing) {
         return;
     }
     _controlsVisible = NO;
@@ -1395,7 +1409,6 @@ static XtreamPlayerViewController *gPlayerRef;
             if (!_loaded && stateChanged) {
                 XtreamLog(@"Startup state playing at %.2fs", CFAbsoluteTimeGetCurrent() - _itemStartedAt);
             }
-            [self showControls];
             break;
         case VLCMediaPlayerStateEnded:
             if (!_live && _items.count > 0) {
