@@ -562,8 +562,10 @@ impl App {
             // Fetched now so the player's loading screen has it at once.
             let _ = images::get(&logo, ImageSize::Title, || {});
         }
+        // The player's cover (as in Stremio): the landscape backdrop, or the poster when the provider has none.
+        let cover = backdrop_url.or_else(|| posters.iter().find(|p| !p.is_empty()).cloned());
         *self.details_artwork.borrow_mut() = crate::player::Artwork {
-            backdrop: backdrop_url.unwrap_or_default(),
+            backdrop: cover.unwrap_or_default(),
             logo,
         };
 

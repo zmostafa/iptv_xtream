@@ -394,13 +394,15 @@ static XtreamPlayerViewController *gPlayerRef;
         [_artworkView.widthAnchor constraintEqualToAnchor:_backdropGroup.widthAnchor multiplier:1.1],
         [_artworkView.heightAnchor constraintEqualToAnchor:_backdropGroup.heightAnchor multiplier:1.1],
     ]];
+    // Light blur and tint only: the cover has to stay visible behind the title, as in Stremio.
     UIVisualEffectView *blur = [[UIVisualEffectView alloc] initWithEffect:[UIBlurEffect effectWithStyle:UIBlurEffectStyleDark]];
     blur.frame = _backdropGroup.bounds;
     blur.autoresizingMask = UIViewAutoresizingFlexibleWidth | UIViewAutoresizingFlexibleHeight;
+    blur.alpha = 0.3;
     [_backdropGroup addSubview:blur];
     UIView *darken = [[UIView alloc] initWithFrame:_backdropGroup.bounds];
     darken.autoresizingMask = UIViewAutoresizingFlexibleWidth | UIViewAutoresizingFlexibleHeight;
-    darken.backgroundColor = [UIColor colorWithWhite:0 alpha:0.4];
+    darken.backgroundColor = [UIColor colorWithWhite:0 alpha:0.15];
     [_backdropGroup addSubview:darken];
 
     // Over the picture, a stall only dims it.
