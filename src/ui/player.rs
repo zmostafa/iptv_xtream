@@ -238,7 +238,12 @@ impl Player {
             *self.request.borrow_mut() = Some(request);
             Ok(Started::Native)
         }
-        #[cfg(not(target_os = "ios"))]
+        #[cfg(target_os = "android")]
+        {
+            let _ = (ui, prefer_external, request);
+            return Err("Playback on Android isn't built yet. Browsing and sign-in work; the Android player is the next step.".into());
+        }
+        #[cfg(not(any(target_os = "ios", target_os = "android")))]
         self.play_desktop(ui, request, prefer_external)
     }
 

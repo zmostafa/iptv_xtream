@@ -33,7 +33,6 @@ log = "0.4"
 libmpv2 = { version = "7.0", optional = true }
 glow = { version = "0.17", optional = true }
 # TLS comes from the platform (Security.framework on Apple, OpenSSL on Linux), so no C crypto is built on iOS.
-reqwest = { version = "0.13.5", default-features = false, features = ["native-tls", "http2", "system-proxy", "blocking"] }
 # Pro: licences are Ed25519-signed and checked offline; backups use Argon2id + XChaCha20-Poly1305.
 # All pure Rust, so they build the same on desktop, iOS and Android.
 ed25519-dalek = { version = "2", features = ["rand_core"] }
@@ -46,8 +45,20 @@ chrono = { version = "0.4", default-features = false, features = ["clock", "std"
 
 # The renderer depends on the platform: femtovg draws with OpenGL (desktop, where libmpv renders
 # into the same GL context). iOS has no usable OpenGL in Slint, so it uses Skia on Metal.
-[target.'cfg(not(target_os = "ios"))'.dependencies]
+[target.'cfg(not(any(target_os = "ios", target_os = "android")))'.dependencies]
 slint = { version = "1.19", default-features = false, features = ["std", "compat-1-2", "accessibility", "backend-winit", "renderer-femtovg"] }
+# reqwest: native TLS (Security.framework, OpenSSL on Linux). Android uses rustls, see below.
+reqwest = { version = "0.13.5", default-features = false, features = ["native-tls", "http2", "system-proxy", "blocking"] }
+
+[target.'cfg(target_os = "android")'.dependencies]
+# NativeActivity backend (android-activity) with OpenGL ES through femtovg.
+slint = { version = "1.19", default-features = false, features = ["std", "compat-1-2", "accessibility", "backend-android-activity-06", "renderer-femtovg"] }
+# rustls: Android has no OpenSSL in the system. Certificates come from the Android trust store
+# through rustls-platform-verifier, which needs a one-time JNI init (src/android.rs).
+reqwest = { version = "0.13.5", default-features = false, features = ["rustls", "http2", "system-proxy", "blocking"] }
+rustls-platform-verifier = "0.7"
+ndk-context = "0.1"
+jni = "0.22"
 
 [target.'cfg(target_os = "macos")'.dependencies]
 objc2 = "0.5"
@@ -56,6 +67,8 @@ objc2-foundation = { version = "0.2", features = ["NSData"] }
 
 [target.'cfg(target_os = "ios")'.dependencies]
 slint = { version = "1.19", default-features = false, features = ["std", "compat-1-2", "accessibility", "backend-winit", "renderer-skia"] }
+# TLS comes from the platform (Security.framework), so no C crypto is built on iOS.
+reqwest = { version = "0.13.5", default-features = false, features = ["native-tls", "http2", "system-proxy", "blocking"] }
 
 [target.'cfg(any(target_os = "macos", target_os = "ios"))'.dependencies]
 security-framework = "3"

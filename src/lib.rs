@@ -1,3 +1,5 @@
+#[cfg(target_os = "android")]
+pub mod android;
 pub mod api;
 pub mod auto_download;
 pub mod db;
