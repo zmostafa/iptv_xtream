@@ -63,4 +63,16 @@ cat > "$(dirname "$IOS_SET")/Contents.json" <<'EOF'
 }
 EOF
 
-echo "Icons written to assets/icon and packaging/ios"
+# Android: launcher icons (all densities) and the Android TV home-screen banner.
+ANDROID_RES=../../packaging/android/app/src/main/res
+for entry in mdpi:48 hdpi:72 xhdpi:96 xxhdpi:144 xxxhdpi:192; do
+  density="${entry%%:*}"
+  px="${entry##*:}"
+  mkdir -p "$ANDROID_RES/mipmap-$density"
+  rsvg-convert -w "$px" -h "$px" "$SVG" -o "$ANDROID_RES/mipmap-$density/ic_launcher.png"
+done
+mkdir -p "$ANDROID_RES/drawable-xhdpi" "$ANDROID_RES/drawable-xxhdpi"
+rsvg-convert -w 320 -h 180 tv-banner.svg -o "$ANDROID_RES/drawable-xhdpi/tv_banner.png"
+rsvg-convert -w 640 -h 360 tv-banner.svg -o "$ANDROID_RES/drawable-xxhdpi/tv_banner.png"
+
+echo "Icons written to assets/icon, packaging/ios and packaging/android"

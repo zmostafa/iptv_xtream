@@ -98,7 +98,7 @@ impl Manifest {
         let prefix_ok = |prefixes: &Option<Vec<String>>| {
             prefixes
                 .as_ref()
-                .is_none_or(|p| p.iter().any(|prefix| id.starts_with(prefix.as_str())))
+                .is_none_or(|p| p.is_empty() || p.iter().any(|prefix| id.starts_with(prefix.as_str())))
         };
         self.resources.iter().any(|r| match r {
             Resource::Name(name) => {
@@ -361,7 +361,7 @@ impl Default for Stremio {
 
 impl Stremio {
     pub fn new() -> Self {
-        let client = reqwest::Client::builder()
+        let client = crate::api::configure_tls(reqwest::Client::builder())
             .connect_timeout(Duration::from_secs(15))
             // Stream addons resolve debrid links on request; that can take a while.
             .timeout(Duration::from_secs(60))
@@ -378,7 +378,7 @@ impl Stremio {
             .get(url)
             .send()
             .await
-            .map_err(|e| StremioError(format!("Network error: {}", e.without_url())))?;
+            .map_err(|e| StremioError(format!("Network error: {e:?}")))?;
         let status = response.status();
         if !status.is_success() {
             return Err(StremioError(format!("HTTP {status}")));

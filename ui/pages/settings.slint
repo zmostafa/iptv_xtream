@@ -599,12 +599,22 @@ export component SettingsPage inherits Rectangle {
                                 height: 44px;
                                 border-radius: 22px;
                                 background: @linear-gradient(120deg, accent.a 0%, accent.b 100%);
-                                border-width: i == Store.appearance-accent ? 3px : 0;
+                                border-width: i == Store.appearance-accent || swatch-scope.has-focus ? 3px : 0;
                                 border-color: Theme.text;
                                 if i == Store.appearance-accent: Icon {
                                     path: Icons.check;
                                     size: 20px;
                                     color: white;
+                                }
+                                swatch-scope := FocusScope {
+                                    focus-on-click: false;
+                                    key-pressed(event) => {
+                                        if event.text == Key.Return || event.text == Key.Space {
+                                            Store.appearance-set-accent(i);
+                                            return accept;
+                                        }
+                                        return reject;
+                                    }
                                 }
                                 TouchArea {
                                     mouse-cursor: pointer;

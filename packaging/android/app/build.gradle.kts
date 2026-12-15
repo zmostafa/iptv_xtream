@@ -43,4 +43,7 @@ android {
 
 dependencies {
     implementation("org.rustls:rustls-platform-verifier:$rustlsVerifierVersion")
+    // The verifier's Kotlin code needs the Kotlin stdlib, which its POM doesn't declare. Without it,
+    // every HTTPS request fails (Android TLS trust). Same version as libmpv-android's POM.
+    implementation("org.jetbrains.kotlin:kotlin-stdlib:2.2.10")
 }

@@ -1,18 +1,23 @@
-// Stremio-style overlay for a video that is opening or buffering.
+import { Theme } from "theme.slint";
+
+// Stremio-style overlay for a video that is opening or buffering, plus an AIOStreams-style
+// cover+title overlay on Android that always maintains the view of cover and media name.
 //
-// Fills its parent. While `buffering` it shows, centred: the title's logo (or its name), the
-// episode line, a pulsing loader and a status line. Before the first frame (`covers-video`) the
-// background is the title's blurred, darkened backdrop under a vignette; once the picture is up
-// and playback only stalls, the picture stays visible, dimmed. It fades in and out (300 ms)
-// instead of appearing and disappearing.
+// Fills its parent. Before the first frame (`covers-video`) the background is the title's blurred,
+// darkened backdrop under a vignette; once the picture is up and playback only stalls, the picture
+// stays visible, dimmed. It fades in and out (300 ms) instead of appearing and disappearing.
 export component BufferingOverlay inherits Rectangle {
     in property <bool> buffering;
     in property <bool> covers-video;
+    in property <bool> android-ui: false;
+    in property <bool> live: false;
     in property <string> title;
     in property <string> subtitle;
     in property <string> status;
     // A pre-blurred copy of the backdrop (the app blurs it once when it loads the image).
     in property <image> backdrop;
+    // Crisp cover / poster art (shown on Android so cover + name stay visible while buffering).
+    in property <image> poster;
     in property <image> logo;
 
     opacity: root.buffering ? 1 : 0;
@@ -33,15 +38,15 @@ export component BufferingOverlay inherits Rectangle {
             background: #0b0b0f;
         }
         Image {
-            x: -parent.width * 0.05;
-            y: -parent.height * 0.05;
-            width: parent.width * 1.1;
-            height: parent.height * 1.1;
+            x: root.android-ui ? 0px : -parent.width * 0.05;
+            y: root.android-ui ? 0px : -parent.height * 0.05;
+            width: root.android-ui ? parent.width : parent.width * 1.1;
+            height: root.android-ui ? parent.height : parent.height * 1.1;
             source: root.backdrop;
             image-fit: cover;
         }
         Rectangle {
-            background: #000000a6;
+            background: root.android-ui ? #0000005c : #000000a6;
         }
     }
     // Over the picture, a stall only dims it.
@@ -55,7 +60,9 @@ export component BufferingOverlay inherits Rectangle {
     }
     // Vignette, so the centre stands out.
     Rectangle {
-        background: @radial-gradient(circle, #00000000 0%, #00000000 35%, #000000b8 100%);
+        background: root.android-ui
+            ? @radial-gradient(circle, #00000000 0%, #00000018 45%, #00000088 100%)
+            : @radial-gradient(circle, #00000000 0%, #00000000 35%, #000000b8 100%);
     }
 
     // Soft glow behind the title or logo, strongest at the peak of the breath.
@@ -69,7 +76,8 @@ export component BufferingOverlay inherits Rectangle {
         visible: root.opacity > 0.001;
     }
 
-    // Only while visible: the animations ask for a frame every tick.
+    // Stremio / iOS-style overlay: full-screen high-res cover behind breathing logo/title,
+    // episode line, ring+dot loader, and status.
     if root.opacity > 0.001: content := VerticalLayout {
         alignment: center;
         spacing: 14px;
@@ -81,12 +89,16 @@ export component BufferingOverlay inherits Rectangle {
         property <float> flash: 0.4 + 0.6 * abs(sin(animation-tick() / 1.6s * 180deg));
         property <float> phase: mod(animation-tick() / 1.4s, 1);
 
-        if root.logo.width > 0: Image {
-            source: root.logo;
-            image-fit: contain;
-            height: 80px;
-            opacity: 0.75 + 0.25 * content.breath;
-            transform-scale: 1 + 0.05 * content.breath;
+        if root.logo.width > 0: HorizontalLayout {
+            alignment: center;
+            Image {
+                source: root.logo;
+                image-fit: contain;
+                height: root.android-ui ? 96px : 80px;
+                max-width: root.android-ui ? 520px : 440px;
+                opacity: 0.75 + 0.25 * content.breath;
+                transform-scale: 1 + 0.05 * content.breath;
+            }
         }
         if root.logo.width == 0: Text {
             text: root.title;

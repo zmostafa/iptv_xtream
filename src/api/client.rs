@@ -283,9 +283,32 @@ pub fn download_client() -> reqwest::blocking::Client {
         .expect("Failed to build download client")
 }
 
+/// Configures TLS on a `reqwest::ClientBuilder`. On Android we use Mozilla's `webpki-roots`
+/// directly in pure Rust so HTTPS (Stremio, Cinemeta, Metahub, IPTV) never fails on Android TV's
+/// platform verifier JNI bridge.
+pub fn configure_tls(builder: reqwest::ClientBuilder) -> reqwest::ClientBuilder {
+    #[cfg(target_os = "android")]
+    {
+        let roots = rustls::RootCertStore::from_iter(webpki_roots::TLS_SERVER_ROOTS.iter().cloned());
+        let mut config = rustls::ClientConfig::builder_with_provider(std::sync::Arc::new(
+            rustls::crypto::aws_lc_rs::default_provider(),
+        ))
+        .with_safe_default_protocol_versions()
+        .expect("rustls default protocol versions")
+        .with_root_certificates(roots)
+        .with_no_client_auth();
+        config.alpn_protocols = vec![b"h2".to_vec(), b"http/1.1".to_vec()];
+        builder.tls_backend_preconfigured(config)
+    }
+    #[cfg(not(target_os = "android"))]
+    {
+        builder
+    }
+}
+
 /// Shared settings for every async HTTP client in the app.
 pub fn http_client() -> reqwest::Client {
-    reqwest::Client::builder()
+    configure_tls(reqwest::Client::builder())
         .connect_timeout(Duration::from_secs(15))
         .tcp_keepalive(Duration::from_secs(30))
         .pool_max_idle_per_host(16)

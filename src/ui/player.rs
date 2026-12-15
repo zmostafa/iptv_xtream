@@ -2,7 +2,7 @@
 //!
 //! The embedded player renders each frame into an OpenGL texture from Slint's rendering
 //! notifier (FemtoVG renderer, GL context current) and the texture is shown as an `Image`
-//! under the Slint controls.
+//! under the Slint controls. Android uses the same path. iOS hands the video to VLCKit.
 
 use super::AppWindow;
 use crate::db::Database;
@@ -41,7 +41,7 @@ macro_rules! controls {
 }
 
 pub enum Started {
-    #[cfg_attr(not(feature = "embedded-player"), allow(dead_code))]
+    #[cfg_attr(any(not(feature = "embedded-player"), target_os = "ios"), allow(dead_code))]
     Embedded,
     #[cfg_attr(target_os = "ios", allow(dead_code))]
     External,
@@ -65,6 +65,8 @@ struct Embedded {
     error: RefCell<Option<String>>,
 }
 
+// The reload and position fields only drive desktop playback; iOS and Android hand off to their own player.
+#[cfg_attr(target_os = "ios", allow(dead_code))]
 pub struct Player {
     external: RefCell<ExternalPlayer>,
     #[cfg(feature = "embedded-player")]
@@ -115,7 +117,12 @@ impl Player {
             });
         };
         let player = match EmbeddedPlayer::new(&data_dir.join("watch_later"), repaint) {
-            Ok(player) => Arc::new(player),
+            Ok(player) => {
+                // libmpv is loaded now, so FFmpeg's hardware decoder can get the JavaVM.
+                #[cfg(target_os = "android")]
+                crate::android::register_ffmpeg_java_vm();
+                Arc::new(player)
+            }
             Err(err) => {
                 log::error!("[PLAYER] {err}");
                 return None;
@@ -139,6 +146,14 @@ impl Player {
                     if let Err(err) = unsafe { state.player.init_gl(*get_proc_address) } {
                         log::error!("[PLAYER] {err}");
                         *state.error.borrow_mut() = Some(err);
+                    }
+                    unsafe {
+                        use glow::HasContext;
+                        for _ in 0..16 {
+                            if gl.get_error() == glow::NO_ERROR {
+                                break;
+                            }
+                        }
                     }
                     *state.gl.borrow_mut() = Some(gl);
                 }
@@ -176,6 +191,21 @@ impl Player {
                 }
             }
             RenderingState::RenderingTeardown => {
+                #[cfg(target_os = "android")]
+                if state.active.replace(false) {
+                    state.pending.borrow_mut().take();
+                    state.player.stop();
+                    let _ = crate::android::set_screen_awake(false);
+                    let weak_ui = weak.clone();
+                    let _ = slint::invoke_from_event_loop(move || {
+                        if let Some(ui) = weak_ui.upgrade() {
+                            let store = ui.global::<Store>();
+                            if store.get_page() == super::Page::Player {
+                                store.invoke_back();
+                            }
+                        }
+                    });
+                }
                 if let Some(gl) = state.gl.borrow_mut().take() {
                     unsafe { state.player.destroy_gl(&gl) };
                 }
@@ -238,26 +268,27 @@ impl Player {
             *self.request.borrow_mut() = Some(request);
             Ok(Started::Native)
         }
-        #[cfg(target_os = "android")]
-        {
-            let _ = (ui, prefer_external, request);
-            return Err("Playback on Android isn't built yet. Browsing and sign-in work; the Android player is the next step.".into());
-        }
-        #[cfg(not(any(target_os = "ios", target_os = "android")))]
-        self.play_desktop(ui, request, prefer_external)
+        #[cfg(not(target_os = "ios"))]
+        self.play_local(ui, request, prefer_external)
     }
 
+    /// Desktop and Android: the embedded libmpv player, or an external `mpv` on desktop.
     #[cfg(not(target_os = "ios"))]
-    fn play_desktop(&self, ui: &AppWindow, request: PlayRequest, prefer_external: bool) -> Result<Started, String> {
+    fn play_local(&self, ui: &AppWindow, request: PlayRequest, prefer_external: bool) -> Result<Started, String> {
         self.watched_pos.set(-1);
         self.pending_seek.set(request.items.get(request.start).map(|i| i.resume).filter(|r| *r > 0.0));
         self.reloads.set(0);
         self.reload_at.set(None);
+        // Android has no external mpv, so it always plays in the window.
         #[cfg(feature = "embedded-player")]
-        if !prefer_external && self.has_embedded() {
+        if (!prefer_external || cfg!(target_os = "android")) && self.has_embedded() {
             if let Some(embedded) = &self.embedded {
                 self.external.borrow_mut().stop();
                 embedded.active.set(true);
+                #[cfg(target_os = "android")]
+                if let Err(err) = crate::android::set_screen_awake(true) {
+                    log::warn!("[PLAYER] could not keep the screen on: {err}");
+                }
                 *embedded.pending.borrow_mut() = Some(request.clone());
                 *self.request.borrow_mut() = Some(request);
                 let store = ui.global::<Store>();
@@ -286,6 +317,10 @@ impl Player {
             if embedded.active.replace(false) {
                 embedded.pending.borrow_mut().take();
                 embedded.player.stop();
+                #[cfg(target_os = "android")]
+                if let Err(err) = crate::android::set_screen_awake(false) {
+                    log::warn!("[PLAYER] could not let the screen sleep: {err}");
+                }
             }
         }
         self.reload_at.set(None);

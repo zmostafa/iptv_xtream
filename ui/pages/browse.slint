@@ -29,7 +29,9 @@ component CategoryList inherits Rectangle {
                 // Long names wrap onto more lines instead of being cut off.
                 height: max(38px, name.preferred-height + 16px);
                 border-radius: 8px;
-                background: i == Store.category-index ? Theme.accent.with-alpha(0.22) : touch.has-hover ? Theme.surface-2 : transparent;
+                background: i == Store.category-index ? Theme.accent.with-alpha(0.22) : (touch.has-hover || cat-scope.has-focus) ? Theme.surface-2 : transparent;
+                border-width: cat-scope.has-focus ? 2px : 0px;
+                border-color: Theme.accent;
                 Rectangle {
                     x: 0;
                     width: 3px;
@@ -55,6 +57,16 @@ component CategoryList inherits Rectangle {
                         font-size: 11px;
                         vertical-alignment: center;
                         horizontal-stretch: 0;
+                    }
+                }
+                cat-scope := FocusScope {
+                    focus-on-click: false;
+                    key-pressed(event) => {
+                        if event.text == Key.Return || event.text == Key.Space {
+                            Store.select-category(i);
+                            return accept;
+                        }
+                        return reject;
                     }
                 }
                 touch := TouchArea {
@@ -160,11 +172,23 @@ export component BrowsePage inherits Rectangle {
                         height: 34px;
                         width: chip-text.preferred-width + 24px;
                         border-radius: 17px;
-                        background: i == Store.category-index ? Theme.accent : Theme.surface-2;
+                        background: i == Store.category-index ? Theme.accent : chip-scope.has-focus ? Theme.surface-3 : Theme.surface-2;
+                        border-width: chip-scope.has-focus ? 2px : 0px;
+                        border-color: white;
                         chip-text := Text {
                             text: item.name;
                             color: Theme.text;
                             font-size: 13px;
+                        }
+                        chip-scope := FocusScope {
+                            focus-on-click: false;
+                            key-pressed(event) => {
+                                if event.text == Key.Return || event.text == Key.Space {
+                                    Store.select-category(i);
+                                    return accept;
+                                }
+                                return reject;
+                            }
                         }
                         TouchArea {
                             clicked => {

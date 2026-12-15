@@ -25,6 +25,7 @@ pub struct DiscoverCache {
     version: u64,
     loading: bool,
     hero: Option<SeriesInfo>,
+    stremio_hero: Option<MetaPreview>,
     shelves: Vec<ShelfData>,
     stremio: Option<Vec<ShelfData>>,
     stremio_loading: bool,
@@ -237,6 +238,7 @@ impl App {
             shelves.extend(stremio.iter().cloned());
         }
         let hero = cache.hero.clone();
+        let stremio_hero = cache.stremio_hero.clone();
         let empty = cache.version != 0 && shelves.iter().all(|s| s.items.is_empty());
         drop(cache);
 
@@ -244,7 +246,72 @@ impl App {
         let store = ui.global::<Store>();
         store.set_discover_shelves(shelves_model(&shelves));
         store.set_discover_empty(empty && !self.has_content());
-        match hero {
+        if let Some(preview) = stremio_hero {
+            let card = CardItem::stremio(&preview);
+            let hero_key = card.key.clone();
+            store.set_hero(super::Card {
+                kind: card.kind,
+                key: card.key.clone(),
+                title: card.title.clone(),
+                subtitle: card.subtitle.clone(),
+                badge: card.badge.clone(),
+                poster: Default::default(),
+                tint: card.tint,
+                watched: false,
+            });
+            store.set_hero_plot(preview.description.clone().into());
+            store.set_hero_backdrop(Default::default());
+            store.set_hero_logo(Default::default());
+            let cover_url = if !preview.background.trim().is_empty() {
+                Some(preview.background.as_str())
+            } else if !preview.poster.trim().is_empty() {
+                Some(preview.poster.as_str())
+            } else {
+                None
+            };
+            if let Some(url) = cover_url {
+                let weak = self.ui.clone();
+                let key_check = hero_key.clone();
+                images::with(url, ImageSize::Backdrop, move |image| {
+                    if let Some(ui) = weak.upgrade() {
+                        let store = ui.global::<Store>();
+                        if store.get_hero().key == key_check {
+                            store.set_hero_backdrop(image);
+                        }
+                    }
+                });
+            }
+            let logo_url = if !preview.logo.trim().is_empty() {
+                Some(preview.logo.clone())
+            } else if preview.id.starts_with("tt") {
+                Some(crate::metadata::metahub_logo(&preview.id))
+            } else {
+                None
+            };
+            if let Some(url) = logo_url {
+                let weak = self.ui.clone();
+                let key_check = hero_key.clone();
+                images::with(&url, ImageSize::Title, move |image| {
+                    if let Some(ui) = weak.upgrade() {
+                        let store = ui.global::<Store>();
+                        if store.get_hero().key == key_check {
+                            store.set_hero_logo(image);
+                        }
+                    }
+                });
+            }
+            store.set_has_hero(true);
+            #[cfg(target_os = "android")]
+            if matches!(*self.route.borrow(), super::app::Route::Page(super::Page::Discover)) {
+                let weak = self.ui.clone();
+                let _ = slint::invoke_from_event_loop(move || {
+                    if let Some(ui) = weak.upgrade() {
+                        super::spatial_focus::focus_content_if_sidebar(ui.window());
+                    }
+                });
+            }
+        } else {
+            match hero {
             Some(series) => {
                 let card = CardItem::series(&series);
                 store.set_hero(super::Card {
@@ -259,7 +326,8 @@ impl App {
                 });
                 store.set_hero_plot(series.plot().unwrap_or_default().into());
                 store.set_hero_backdrop(Default::default());
-                if let Some(url) = series.backdrop() {
+                store.set_hero_logo(Default::default());
+                if let Some(url) = series.backdrop().or_else(|| series.poster()) {
                     let weak = self.ui.clone();
                     images::with(url, ImageSize::Backdrop, move |image| {
                         if let Some(ui) = weak.upgrade() {
@@ -267,9 +335,76 @@ impl App {
                         }
                     });
                 }
+                // Load the title's transparent logo from cached/remote metadata for the AIOStreams hero.
+                let cache_key = series.series_id.to_string();
+                let cached_logo = self
+                    .metadata
+                    .cached(crate::metadata::Kind::Series, &cache_key)
+                    .flatten()
+                    .and_then(|m| {
+                        if !m.logo.is_empty() {
+                            Some(m.logo)
+                        } else if m.imdb_id.starts_with("tt") {
+                            Some(crate::metadata::metahub_logo(&m.imdb_id))
+                        } else if m.id.starts_with("tt") {
+                            Some(crate::metadata::metahub_logo(&m.id))
+                        } else {
+                            None
+                        }
+                    });
+                if let Some(logo_url) = cached_logo {
+                    let weak = self.ui.clone();
+                    images::with(&logo_url, ImageSize::Title, move |image| {
+                        if let Some(ui) = weak.upgrade() {
+                            ui.global::<Store>().set_hero_logo(image);
+                        }
+                    });
+                } else {
+                    let metadata = self.metadata.clone();
+                    let name = series.name.clone();
+                    let year = series.year();
+                    let weak = self.ui.clone();
+                    let hero_key = card.key.clone();
+                    runtime::spawn(
+                        async move { metadata.lookup(crate::metadata::Kind::Series, &cache_key, &name, year, None).await },
+                        move |meta| {
+                            let Some(meta) = meta else { return };
+                            let logo_url = if !meta.logo.is_empty() {
+                                Some(meta.logo)
+                            } else if meta.imdb_id.starts_with("tt") {
+                                Some(crate::metadata::metahub_logo(&meta.imdb_id))
+                            } else if meta.id.starts_with("tt") {
+                                Some(crate::metadata::metahub_logo(&meta.id))
+                            } else {
+                                None
+                            };
+                            if let Some(url) = logo_url {
+                                let weak2 = weak.clone();
+                                images::with(&url, ImageSize::Title, move |image| {
+                                    if let Some(ui) = weak2.upgrade() {
+                                        let store = ui.global::<Store>();
+                                        if store.get_hero().key == hero_key {
+                                            store.set_hero_logo(image);
+                                        }
+                                    }
+                                });
+                            }
+                        },
+                    );
+                }
                 store.set_has_hero(true);
+                #[cfg(target_os = "android")]
+                if matches!(*self.route.borrow(), super::app::Route::Page(super::Page::Discover)) {
+                    let weak = self.ui.clone();
+                    let _ = slint::invoke_from_event_loop(move || {
+                        if let Some(ui) = weak.upgrade() {
+                            super::spatial_focus::focus_content_if_sidebar(ui.window());
+                        }
+                    });
+                }
             }
             None => store.set_has_hero(false),
+            }
         }
     }
 
@@ -298,17 +433,47 @@ impl App {
         self.discover.borrow_mut().stremio_loading = true;
         let app = self.clone();
         self.fetch_catalogs(vec![(cinemeta, catalogs)], move |shelves| {
-            let shelves = shelves
+            let shelves: Vec<ShelfData> = shelves
                 .into_iter()
                 .map(|mut s| {
                     s.title = format!("Popular on Stremio · {}", s.title);
                     s
                 })
                 .collect();
+            let featured = {
+                let previews = app.stremio_previews.borrow();
+                // Inspect the top featured items across Stremio Movies and Series and pick the
+                // latest featured release that has a backdrop/poster.
+                let mut candidates: Vec<MetaPreview> = shelves
+                    .iter()
+                    .flat_map(|s| s.items.iter().take(6))
+                    .filter_map(|c| previews.get(c.key.as_str()).cloned())
+                    .filter(|m| !m.background.trim().is_empty() || !m.poster.trim().is_empty())
+                    .collect();
+                let parse_year = |m: &MetaPreview| -> u32 {
+                    m.release_info
+                        .get(..4)
+                        .and_then(|s| s.parse().ok())
+                        .unwrap_or(0)
+                };
+                candidates.sort_by(|a, b| {
+                    let has_bg_b = !b.background.trim().is_empty();
+                    let has_bg_a = !a.background.trim().is_empty();
+                    has_bg_b
+                        .cmp(&has_bg_a)
+                        .then_with(|| parse_year(b).cmp(&parse_year(a)))
+                });
+                candidates.into_iter().next()
+            };
             {
                 let mut cache = app.discover.borrow_mut();
                 cache.stremio_loading = false;
-                cache.stremio = Some(shelves);
+                if !shelves.is_empty() {
+                    cache.stremio = Some(shelves);
+                }
+                if featured.is_some() {
+                    cache.stremio_hero = featured;
+                }
             }
             app.render_discover();
         });

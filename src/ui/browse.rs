@@ -168,7 +168,7 @@ impl App {
     }
 
     fn select_category_index(self: &Rc<Self>, real: usize) {
-        let (section, category, load) = {
+        let (section, category, load, visible_index) = {
             let mut state = self.browse.borrow_mut();
             let Some(section) = state.section else {
                 return;
@@ -180,10 +180,17 @@ impl App {
             };
             state.selected.insert(section, category.category_id.clone());
             state.load += 1;
-            (section, category, state.load)
+            let visible_index = state
+                .visible
+                .iter()
+                .position(|&i| i == real)
+                .map_or(-1, |i| i as i32);
+            (section, category, state.load, visible_index)
         };
-        self.render_categories();
-        self.ui().global::<Store>().set_grid_filter("".into());
+        let ui = self.ui();
+        let store = ui.global::<Store>();
+        store.set_category_index(visible_index);
+        store.set_grid_filter("".into());
 
         let db = self.db.clone();
         let app = self.clone();

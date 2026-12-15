@@ -40,10 +40,13 @@ export component PlayerPage inherits Rectangle {
         height: 100%;
         buffering: (Store.player-buffering || !Store.player-loaded) && Store.player-error == "";
         covers-video: !Store.player-loaded;
+        android-ui: Store.android-ui;
+        live: Store.player-live;
         title: Store.player-title;
         subtitle: Store.player-episode;
         status: Store.player-loaded ? "Buffering…" : "Loading stream…";
         backdrop: Store.player-backdrop;
+        poster: Store.player-poster;
         logo: Store.player-logo;
     }
     // "Up next": the next episode's thumbnail, name, and countdown, in the corner, shortly before the end.
@@ -129,7 +132,8 @@ export component PlayerPage inherits Rectangle {
         }
         key-pressed(event) => {
             root.poke();
-            if (event.text == " ") {
+            // Space, or Select on a TV remote.
+            if (event.text == " " || event.text == Key.Return) {
                 Store.player-toggle-pause();
                 return accept;
             }

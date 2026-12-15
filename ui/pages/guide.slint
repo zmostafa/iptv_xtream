@@ -141,7 +141,20 @@ export component GuidePage inherits Rectangle {
                 for row[i] in Store.guide-rows: Rectangle {
                     height: root.row-height;
                     border-radius: 12px;
-                    background: row.state == 1 ? Theme.accent.with-alpha(0.14) : touch.has-hover && row.can-play ? Theme.surface-2 : transparent;
+                    background: row.state == 1 ? Theme.accent.with-alpha(0.14) : (touch.has-hover || guide-scope.has-focus) && row.can-play ? Theme.surface-2 : transparent;
+                    border-width: guide-scope.has-focus ? 2px : 0px;
+                    border-color: Theme.accent;
+                    guide-scope := FocusScope {
+                        enabled: row.can-play;
+                        focus-on-click: false;
+                        key-pressed(event) => {
+                            if event.text == Key.Return || event.text == Key.Space {
+                                Store.guide-play(i);
+                                return accept;
+                            }
+                            return reject;
+                        }
+                    }
                     touch := TouchArea {
                         enabled: row.can-play;
                         mouse-cursor: row.can-play ? pointer : default;

@@ -185,8 +185,10 @@ impl App {
         store.set_login_user(creds.username.clone().into());
         store.set_login_pass(creds.password.clone().into());
         store.set_embedded_available(self.player.has_embedded());
-        // iOS plays through VLCKit, so the external mpv switch has no meaning there.
-        store.set_external_player_supported(cfg!(not(target_os = "ios")));
+        // iOS and Android play through their own VLC player, so the external mpv switch has no meaning there.
+        store.set_external_player_supported(cfg!(not(any(target_os = "ios", target_os = "android"))));
+        store.set_android_ui(cfg!(any(target_os = "android", target_os = "ios")));
+        ui.global::<super::Theme>().set_aio(cfg!(any(target_os = "android", target_os = "ios")));
         store.set_clipboard_supported(cfg!(target_os = "ios"));
         store.set_external_player(self.use_external.get() || !self.player.has_embedded());
         store.set_data_dir(paths::data_dir().display().to_string().into());
@@ -211,6 +213,14 @@ impl App {
             if let Some(app) = weak.upgrade() {
                 if matches!(*app.route.borrow(), Route::Player) {
                     app.player.poll(&app.ui(), &app.db);
+                } else {
+                    // On Android TV, async plugin/shelf refreshes can destroy the currently focused
+                    // card, leaving WindowInner.focus_item as None (which drops all D-pad events).
+                    // Automatically restore focus to a live focusable widget.
+                    #[cfg(target_os = "android")]
+                    if !matches!(*app.route.borrow(), Route::Page(Page::Login)) {
+                        super::spatial_focus::ensure_focus(app.ui().window());
+                    }
                 }
             }
         });
@@ -349,6 +359,15 @@ impl App {
             Route::Details(target) => self.show_details(target),
             Route::Guide(stream) => self.show_guide(stream),
             _ => {}
+        }
+        #[cfg(target_os = "android")]
+        if matches!(page, Page::Details | Page::Guide | Page::Settings | Page::Discover) {
+            let ui = self.ui.clone();
+            let _ = slint::invoke_from_event_loop(move || {
+                if let Some(ui) = ui.upgrade() {
+                    super::spatial_focus::move_focus(ui.window(), 0, 0);
+                }
+            });
         }
     }
 
@@ -564,9 +583,17 @@ impl App {
     // Playback --------------------------------------------------------------------------
 
     pub fn play(self: &Rc<Self>, mut request: PlayRequest) {
-        let artwork = &request.artwork;
-        if artwork.backdrop.is_empty() && artwork.logo.is_empty() && matches!(*self.route.borrow(), Route::Details(_)) {
-            request.artwork = self.details_artwork.borrow().clone();
+        if matches!(*self.route.borrow(), Route::Details(_)) {
+            let details_art = self.details_artwork.borrow();
+            if request.artwork.backdrop.is_empty() {
+                request.artwork.backdrop = details_art.backdrop.clone();
+            }
+            if request.artwork.poster.is_empty() {
+                request.artwork.poster = details_art.poster.clone();
+            }
+            if request.artwork.logo.is_empty() {
+                request.artwork.logo = details_art.logo.clone();
+            }
         }
         if !request.live {
             for item in &mut request.items {
@@ -581,15 +608,35 @@ impl App {
         store.set_player_loaded(false);
         store.set_player_episode(request.episode_label(request.start as i64).into());
         store.set_player_backdrop(Default::default());
+        store.set_player_poster(Default::default());
         store.set_player_logo(Default::default());
         #[cfg(not(target_os = "ios"))]
         {
             let weak = self.ui.clone();
-            if !request.artwork.backdrop.is_empty() {
+            let backdrop_url = if !request.artwork.backdrop.is_empty() {
+                request.artwork.backdrop.as_str()
+            } else {
+                request.artwork.poster.as_str()
+            };
+            if !backdrop_url.is_empty() {
                 let weak = weak.clone();
-                images::with(&request.artwork.backdrop, ImageSize::Blur, move |image| {
+                let size = if cfg!(target_os = "android") {
+                    ImageSize::Backdrop
+                } else {
+                    ImageSize::Blur
+                };
+                images::with(backdrop_url, size, move |image| {
                     if let Some(ui) = weak.upgrade() {
                         ui.global::<Store>().set_player_backdrop(image);
+                    }
+                });
+            }
+            if !request.artwork.poster.is_empty() {
+                let weak = weak.clone();
+                let size = if request.live { ImageSize::Logo } else { ImageSize::Poster };
+                images::with(&request.artwork.poster, size, move |image| {
+                    if let Some(ui) = weak.upgrade() {
+                        ui.global::<Store>().set_player_poster(image);
                     }
                 });
             }
@@ -658,7 +705,9 @@ impl App {
             None => PlayRequest::single(&stream.name, api.live_url(stream), None, true),
         };
         let mut request = request;
-        request.artwork.logo = stream.logo().map(str::to_owned).unwrap_or_default();
+        let logo = stream.logo().map(str::to_owned).unwrap_or_default();
+        request.artwork.logo = logo.clone();
+        request.artwork.poster = logo;
         self.play(request);
     }
 
@@ -668,7 +717,9 @@ impl App {
             .db
             .get_download_path(movie.stream_id)
             .unwrap_or_else(|| self.api.borrow().movie_url(movie));
-        self.play(PlayRequest::single(&movie.name, url, Some(movie.stream_id), false));
+        let mut request = PlayRequest::single(&movie.name, url, Some(movie.stream_id), false);
+        request.artwork.poster = movie.poster().map(str::to_owned).unwrap_or_default();
+        self.play(request);
     }
 
     /// Plays a season from `start`, so next/previous move between episodes.
@@ -706,7 +757,10 @@ impl App {
             start,
             live: false,
             multiview: false,
-            artwork: Default::default(),
+            artwork: crate::player::Artwork {
+                poster: series.poster().map(str::to_owned).unwrap_or_default(),
+                ..Default::default()
+            },
         });
     }
 
@@ -764,7 +818,16 @@ pub fn open_external(target: &str) {
         // Folders can't be opened on iOS; links go to Safari or the app that handles them.
         crate::player::native::open_url(target);
     }
-    #[cfg(not(target_os = "ios"))]
+    #[cfg(target_os = "android")]
+    {
+        // Android has no file manager hook here: only links open (in the browser or the app that handles them).
+        if target.starts_with("http://") || target.starts_with("https://") {
+            crate::player::native::open_url(target);
+        } else {
+            log::warn!("Folders can't be opened on Android: {target}");
+        }
+    }
+    #[cfg(not(any(target_os = "ios", target_os = "android")))]
     {
         #[cfg(target_os = "macos")]
         let result = std::process::Command::new("open").arg(target).spawn();

@@ -12,6 +12,9 @@
     <application
         android:allowBackup="true"
         android:label="Xtream"
+        android:icon="@mipmap/ic_launcher"
+        android:roundIcon="@mipmap/ic_launcher"
+        android:banner="@drawable/tv_banner"
         android:hasCode="true"
         android:theme="@android:style/Theme.NoTitleBar.Fullscreen">
 
@@ -20,6 +23,7 @@
             android:exported="true"
             android:launchMode="singleTask"
             android:screenOrientation="sensorLandscape"
+            android:windowSoftInputMode="stateAlwaysHidden|adjustNothing"
             android:configChanges="orientation|keyboardHidden|screenSize|screenLayout|density|uiMode|keyboard|navigation">
 
             <meta-data

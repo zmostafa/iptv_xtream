@@ -22,28 +22,33 @@ component NavItem inherits Rectangle {
     in property <string> badge;
     in property <brush> tint: Theme.accent;
     property <bool> active: Store.page == target;
-    height: 44px;
-    border-radius: 12px;
-    background: active ? tint.with-alpha(0.2) : touch.has-hover ? Theme.surface-2 : transparent;
+    property <bool> rail: Theme.compact || Store.android-ui;
+    height: Store.android-ui ? 38px : 44px;
+    border-radius: Store.android-ui ? 10px : 12px;
+    background: active
+        ? (Store.android-ui ? #ffffff18 : tint.with-alpha(0.2))
+        : (touch.has-hover || scope.has-focus) ? (Store.android-ui ? #ffffff10 : Theme.surface-2) : transparent;
+    border-width: scope.has-focus ? 2px : (active && Store.android-ui ? 1px : 0px);
+    border-color: scope.has-focus ? (Store.android-ui ? white : Theme.accent) : #ffffff24;
     animate background { duration: 120ms; }
     HorizontalLayout {
-        padding-left: Theme.compact ? 0px : 14px;
-        padding-right: 10px;
+        padding-left: root.rail ? 0px : 14px;
+        padding-right: root.rail ? 0px : 10px;
         spacing: 14px;
-        alignment: Theme.compact ? center : start;
+        alignment: root.rail ? center : start;
         Icon {
             y: (parent.height - self.height) / 2;
             path: root.icon;
             size: 22px;
-            color: active ? root.tint : Theme.text-dim;
+            color: active ? (Store.android-ui ? white : root.tint) : (scope.has-focus && Store.android-ui ? white : Theme.text-dim);
         }
-        if !Theme.compact: Text {
+        if !root.rail: Text {
             text: root.label;
             color: active ? Theme.text : Theme.text-dim;
             font-weight: active ? 700 : 500;
             vertical-alignment: center;
         }
-        if !Theme.compact && root.badge != "": Rectangle {
+        if !root.rail && root.badge != "": Rectangle {
             y: (parent.height - self.height) / 2;
             height: 20px;
             width: max(20px, badge-text.preferred-width + 10px);
@@ -57,6 +62,24 @@ component NavItem inherits Rectangle {
             }
         }
     }
+    if root.rail && root.badge != "": Rectangle {
+        x: parent.width - 14px;
+        y: 6px;
+        width: 8px;
+        height: 8px;
+        border-radius: 4px;
+        background: Theme.pink;
+    }
+    scope := FocusScope {
+        focus-on-click: false;
+        key-pressed(event) => {
+            if event.text == Key.Return || event.text == Key.Space {
+                Store.navigate(root.target);
+                return accept;
+            }
+            return reject;
+        }
+    }
     touch := TouchArea {
         mouse-cursor: pointer;
         clicked => {
@@ -66,16 +89,21 @@ component NavItem inherits Rectangle {
 }
 
 component Sidebar inherits Rectangle {
-    background: Theme.sidebar;
+    in property <bool> floating: false;
+    property <bool> rail: Theme.compact || Store.android-ui;
+    background: root.floating
+        ? @linear-gradient(90deg, #08090de6 0%, #08090da8 75%, #08090d00 100%)
+        : Theme.sidebar;
     VerticalLayout {
-        padding: Theme.compact ? 8px : 16px;
-        padding-top: 20px;
-        spacing: 4px;
+        padding: root.rail ? 10px : 16px;
+        padding-top: Store.android-ui ? 14px : 20px;
+        padding-bottom: Store.android-ui ? 14px : 16px;
+        spacing: Store.android-ui ? 4px : (root.rail ? 6px : 4px);
         HorizontalLayout {
-            padding-bottom: 20px;
-            padding-left: Theme.compact ? 0px : 8px;
+            padding-bottom: Store.android-ui ? 12px : 18px;
+            padding-left: root.rail ? 0px : 8px;
             spacing: 12px;
-            alignment: Theme.compact ? center : start;
+            alignment: root.rail ? center : start;
             Rectangle {
                 width: 38px;
                 height: 38px;
@@ -89,7 +117,7 @@ component Sidebar inherits Rectangle {
                     color: white;
                 }
             }
-            if !Theme.compact: Text {
+            if !root.rail: Text {
                 text: "Xtream";
                 color: Theme.text;
                 font-size: 22px;
@@ -205,29 +233,110 @@ export component AppWindow inherits Window {
     background: Theme.bg;
     default-font-size: 14px;
     icon: @image-url("../assets/icon/app-icon-512.png");
+    forward-focus: root-scope;
+    property <Page> active-page: Store.page;
 
+    changed active-page => {
+        if self.active-page != Page.player && self.active-page != Page.login {
+            root-scope.focus();
+        }
+    }
     changed width => {
         Theme.compact = self.width < 820px;
     }
     init => {
         Theme.compact = self.width < 820px;
+        root-scope.focus();
     }
 
-    // Everything sits inside the safe area: clear of the status bar, the notch and the home
-    // indicator. On desktop the insets are zero, so nothing moves there.
-    Rectangle {
-        x: root.safe-area-insets.left;
-        y: root.safe-area-insets.top;
-        width: root.width - root.safe-area-insets.left - root.safe-area-insets.right;
-        height: root.height - root.safe-area-insets.top - root.safe-area-insets.bottom;
+    // D-pad / keyboard navigation root. Arrow keys that aren't consumed by a text input move focus
+    // through the window; Back closes overlays or navigates back.
+    root-scope := FocusScope {
+        focus-on-click: false;
+        focus-on-tab-navigation: false;
+        key-pressed(event) => {
+            if event.text == Key.DownArrow {
+                Store.focus-move(0, 1);
+                return accept;
+            }
+            if event.text == Key.UpArrow {
+                Store.focus-move(0, -1);
+                return accept;
+            }
+            if event.text == Key.RightArrow {
+                Store.focus-move(1, 0);
+                return accept;
+            }
+            if event.text == Key.LeftArrow {
+                Store.focus-move(-1, 0);
+                return accept;
+            }
+            if event.text == Key.Return || event.text == Key.Space {
+                Store.focus-move(0, 0);
+                return accept;
+            }
+            if event.text == Key.Back || event.text == Key.Escape {
+                if Store.sources-visible {
+                    Store.close-sources();
+                    return accept;
+                }
+                if Store.can-go-back {
+                    Store.back();
+                    return accept;
+                }
+                return reject;
+            }
+            return reject;
+        }
+
+        // Everything sits inside the safe area: clear of the status bar, the notch and the home
+        // indicator. On desktop the insets are zero, so nothing moves there.
+        Rectangle {
+            x: root.safe-area-insets.left;
+            y: root.safe-area-insets.top;
+            width: root.width - root.safe-area-insets.left - root.safe-area-insets.right;
+            height: root.height - root.safe-area-insets.top - root.safe-area-insets.bottom;
 
         if Store.page == Page.login: LoginPage { }
 
         if Store.page == Page.player: PlayerPage { }
 
-        if Store.page != Page.login && Store.page != Page.player: HorizontalLayout {
+        if Store.page != Page.login && Store.page != Page.player && Store.android-ui && (Store.page == Page.discover || Store.page == Page.details): Rectangle {
+            width: 100%;
+            height: 100%;
+            if Store.page == Page.discover: DiscoverPage {
+                width: 100%;
+                height: 100%;
+            }
+            if Store.page == Page.details: DetailsPage {
+                width: 100%;
+                height: 100%;
+            }
+            if Store.page == Page.details && Store.can-go-back: IconButton {
+                x: 84px;
+                y: 18px;
+                icon: Icons.back;
+                fill: #08090d99;
+                clicked => {
+                    Store.back();
+                }
+            }
             Sidebar {
-                width: Theme.compact ? 64px : 230px;
+                x: 0;
+                y: 0;
+                width: 68px;
+                height: 100%;
+                floating: true;
+            }
+        }
+
+        if Store.page != Page.login && Store.page != Page.player && !(Store.android-ui && (Store.page == Page.discover || Store.page == Page.details)): HorizontalLayout {
+            Sidebar {
+                width: Store.android-ui ? 68px : (Theme.compact ? 64px : 230px);
+            }
+            if Store.android-ui: Rectangle {
+                width: 1px;
+                background: #ffffff12;
             }
             VerticalLayout {
                 TopBar { }
@@ -266,6 +375,7 @@ export component AppWindow inherits Window {
                 wrap: word-wrap;
                 horizontal-alignment: center;
             }
+        }
         }
     }
 }

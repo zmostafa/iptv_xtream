@@ -53,9 +53,12 @@ reqwest = { version = "0.13.5", default-features = false, features = ["native-tl
 [target.'cfg(target_os = "android")'.dependencies]
 # NativeActivity backend (android-activity) with OpenGL ES through femtovg.
 slint = { version = "1.19", default-features = false, features = ["std", "compat-1-2", "accessibility", "backend-android-activity-06", "renderer-femtovg"] }
-# rustls: Android has no OpenSSL in the system. Certificates come from the Android trust store
-# through rustls-platform-verifier, which needs a one-time JNI init (src/android.rs).
+# rustls: Android has no OpenSSL in the system. We use Mozilla's standard root CAs via webpki-roots
+# (pure Rust, zero JNI/Android-version quirks) so every HTTPS request (Stremio, Cinemeta, Metahub,
+# IPTV) works reliably across Android TV devices.
 reqwest = { version = "0.13.5", default-features = false, features = ["rustls", "http2", "system-proxy", "blocking"] }
+rustls = { version = "0.23", default-features = false, features = ["aws_lc_rs", "std", "tls12"] }
+webpki-roots = "1"
 rustls-platform-verifier = "0.7"
 ndk-context = "0.1"
 jni = "0.22"

@@ -1,0 +1,31 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!-- Android TV launcher banner (16:9, rendered at 320x180 and 640x360 by scripts/make-icons.sh). -->
+<svg xmlns="http://www.w3.org/2000/svg" width="640" height="360" viewBox="0 0 640 360">
+  <defs>
+    <linearGradient id="bg" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0" stop-color="#8b5cf6"/>
+      <stop offset="1" stop-color="#3b82f6"/>
+    </linearGradient>
+    <radialGradient id="glow" cx="0.25" cy="0.2" r="0.85">
+      <stop offset="0" stop-color="#ffffff" stop-opacity="0.24"/>
+      <stop offset="1" stop-color="#ffffff" stop-opacity="0"/>
+    </radialGradient>
+    <filter id="shadow" x="-30%" y="-30%" width="160%" height="160%">
+      <feDropShadow dx="0" dy="6" stdDeviation="10" flood-color="#1e1b4b" flood-opacity="0.35"/>
+    </filter>
+  </defs>
+
+  <rect x="0" y="0" width="640" height="360" fill="url(#bg)"/>
+  <rect x="0" y="0" width="640" height="360" fill="url(#glow)"/>
+
+  <!-- Play tile on the left, matching app-icon.svg. -->
+  <rect x="96" y="106" width="148" height="148" rx="34" ry="34" fill="#ffffff" fill-opacity="0.18"/>
+  <path d="M 150 146 L 150 214 L 208 180 Z"
+        fill="#ffffff" stroke="#ffffff" stroke-width="10" stroke-linejoin="round"
+        filter="url(#shadow)"/>
+
+  <!-- App name to the right. -->
+  <text x="274" y="203" fill="#ffffff"
+        font-family="sans-serif" font-size="68" font-weight="800" letter-spacing="-1"
+        filter="url(#shadow)">Xtream</text>
+</svg>

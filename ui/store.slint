@@ -10,8 +10,11 @@ export global Store {
     in property <bool> toast-error;
     in property <int> active-downloads;
     in property <bool> fullscreen;
+    // Android-only UI layout experiments (AIOStreams-style details & buffering cover) before porting to iOS/desktop.
+    in property <bool> android-ui: false;
     callback navigate(Page);
     callback back();
+    callback focus-move(int, int);
 
     // Login
     in-out property <string> login-url;
@@ -31,6 +34,7 @@ export global Store {
     in property <bool> has-hero;
     in property <Card> hero;
     in property <image> hero-backdrop;
+    in property <image> hero-logo;
     in property <string> hero-plot;
     in property <[Shelf]> discover-shelves;
     in property <bool> discover-empty;
@@ -229,6 +233,7 @@ export global Store {
     // episode line and a loader; the same (over the picture) when playback stalls.
     in property <bool> player-loaded;
     in property <image> player-backdrop;
+    in property <image> player-poster;
     in property <image> player-logo;
     in property <string> player-episode;
     in property <bool> player-live;

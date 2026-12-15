@@ -16,6 +16,7 @@ mod profiles;
 mod runtime;
 mod search;
 mod settings;
+mod spatial_focus;
 mod sync;
 mod multiview;
 mod appearance;
@@ -64,6 +65,13 @@ fn wire(app: &Rc<App>, ui: &AppWindow) {
 
     on!(on_navigate, |app, page| app.navigate(page));
     on!(on_back, |app| app.back());
+    on!(on_focus_move, |app, dx, dy| {
+        let ui = app.ui.clone();
+        let _ = slint::invoke_from_event_loop(move || {
+            let Some(ui) = ui.upgrade() else { return };
+            spatial_focus::move_focus(ui.window(), dx, dy);
+        });
+    });
     on!(on_login, |app| app.login_from_form());
     on!(on_paste_addon_url, |app| app.paste_addon_url());
     on!(on_switch_profile, |app, id| app.switch_profile(id.max(0) as u32));

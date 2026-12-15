@@ -502,6 +502,8 @@ impl App {
         // The provider's Arabic description first, then whatever there is.
         let plot = provider_plots(state).into_iter().find(|p| display::is_arabic(p)).or(plot);
 
+        let year_text = year.clone().unwrap_or_default();
+        let runtime_text = duration.clone().unwrap_or_default();
         let meta_line = [year, duration]
             .into_iter()
             .flatten()
@@ -558,16 +560,57 @@ impl App {
         backdrops.extend(imdb.as_deref().map(metahub_background));
         let (backdrop_image, backdrop_url) = pick_backdrop(&backdrops, &posters, || Box::new(rerender(self)));
         let logo = meta_str(|m| &m.logo).or_else(|| imdb.as_deref().map(metahub_logo)).unwrap_or_default();
-        if !logo.is_empty() {
-            // Fetched now so the player's loading screen has it at once.
-            let _ = images::get(&logo, ImageSize::Title, || {});
-        }
-        // The player's cover (as in Stremio): the landscape backdrop, or the poster when the provider has none.
-        let cover = backdrop_url.or_else(|| posters.iter().find(|p| !p.is_empty()).cloned());
-        *self.details_artwork.borrow_mut() = crate::player::Artwork {
-            backdrop: cover.unwrap_or_default(),
-            logo,
+        let logo_image = if !logo.is_empty() {
+            images::get(&logo, ImageSize::Title, rerender(self)).unwrap_or_default()
+        } else {
+            slint::Image::default()
         };
+        let poster_url = posters.iter().find(|p| !p.is_empty()).cloned();
+        let backdrop_wash = if backdrop_image.size().width == 0 {
+            poster_url
+                .as_deref()
+                .and_then(|url| images::get(url, ImageSize::Blur, rerender(self)))
+                .unwrap_or_default()
+        } else {
+            slint::Image::default()
+        };
+        // The player's cover (as in Stremio / AIOStreams): landscape backdrop, poster cover, and logo.
+        let cover = backdrop_url.or_else(|| poster_url.clone());
+        let cover_str = cover.unwrap_or_default();
+        let poster_str = poster_url.unwrap_or_default();
+        *self.details_artwork.borrow_mut() = crate::player::Artwork {
+            backdrop: cover_str.clone(),
+            poster: poster_str,
+            logo: logo.clone(),
+        };
+        // If playback already started before metadata finished, upgrade the buffering overlay
+        // live with the newly resolved transparent logo art and full-res backdrop.
+        #[cfg(not(target_os = "ios"))]
+        if matches!(*self.route.borrow(), super::app::Route::Player) {
+            let ui = self.ui();
+            let store = ui.global::<Store>();
+            if !logo.is_empty() && store.get_player_logo().size().width == 0 {
+                let weak = self.ui.clone();
+                images::with(&logo, ImageSize::Title, move |image| {
+                    if let Some(ui) = weak.upgrade() {
+                        ui.global::<Store>().set_player_logo(image);
+                    }
+                });
+            }
+            if !cover_str.is_empty() {
+                let weak = self.ui.clone();
+                let size = if cfg!(target_os = "android") {
+                    ImageSize::Backdrop
+                } else {
+                    ImageSize::Blur
+                };
+                images::with(&cover_str, size, move |image| {
+                    if let Some(ui) = weak.upgrade() {
+                        ui.global::<Store>().set_player_backdrop(image);
+                    }
+                });
+            }
+        }
 
         let names: Vec<String> = cast.as_deref().map(split_list).unwrap_or_default();
         let people = meta.map(|m| m.people.as_slice()).unwrap_or_default();
@@ -616,20 +659,25 @@ impl App {
             }
             Target::Stremio(_) => {
                 let movie = kind_label.as_deref() == Some("movie");
-                (false, false, movie && has_stream_addons("movie"), "Watch".to_string(), false, false)
+                (false, false, movie, "Watch".to_string(), false, false)
             }
         };
         let (download_state, download_progress) = self.movie_download_state(&state.target);
 
+        let kind_num = match &state.target {
+            Target::Movie(_) => 1,
+            Target::Series(_) => 2,
+            Target::Stremio(p) if p.kind == "series" => 4,
+            Target::Stremio(_) => 3,
+        };
+        let kind_text = if kind_num == 2 || kind_num == 4 { "Series" } else { "Movie" };
         let view = Details {
-            kind: match &state.target {
-                Target::Movie(_) => 1,
-                Target::Series(_) => 2,
-                Target::Stremio(p) if p.kind == "series" => 4,
-                Target::Stremio(_) => 3,
-            },
+            kind: kind_num,
             title: SharedString::from(title.as_str()),
             meta_line: meta_line.into(),
+            year: year_text.into(),
+            runtime: runtime_text.into(),
+            kind_label: kind_text.into(),
             rating: rating.unwrap_or_default().into(),
             genres: ModelRc::new(VecModel::from(genres)),
             plot: plot.unwrap_or_default().into(),
@@ -638,6 +686,8 @@ impl App {
             director: director.unwrap_or_default().into(),
             poster: poster_image,
             backdrop: backdrop_image,
+            backdrop_wash,
+            logo: logo_image,
             tint: tint_for(&title),
             favorite,
             can_favorite,
@@ -1119,6 +1169,15 @@ impl App {
         store.set_sources(ModelRc::from(rows_model.clone() as Rc<dyn Model<Data = StreamRow>>));
         store.set_sources_loading(!addons.is_empty());
         store.set_sources_visible(true);
+        #[cfg(target_os = "android")]
+        {
+            let weak = self.ui.clone();
+            let _ = slint::invoke_from_event_loop(move || {
+                if let Some(ui) = weak.upgrade() {
+                    super::spatial_focus::move_focus(ui.window(), 0, 1);
+                }
+            });
+        }
 
         let Some(id) = id else {
             return;
@@ -1201,7 +1260,11 @@ impl App {
                 }
             }
             Some(SourceEntry::ProviderEpisode(i)) => self.play_episode(i),
-            Some(SourceEntry::Url { title, url }) => self.play(PlayRequest::single(title, url, None, false)),
+            Some(SourceEntry::Url { title, url }) => {
+                let mut req = PlayRequest::single(title, url, None, false);
+                req.artwork = self.details_artwork.borrow().clone();
+                self.play(req);
+            }
             _ => {}
         }
     }

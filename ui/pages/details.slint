@@ -190,7 +190,7 @@ component Banner inherits Rectangle {
 
 component Credits inherits VerticalLayout {
     spacing: 10px;
-    padding-left: Theme.page-padding;
+    padding-left: Store.android-ui ? 88px : Theme.page-padding;
     padding-right: Theme.page-padding;
     if Store.details.people.length > 0: VerticalLayout {
         spacing: 10px;
@@ -200,76 +200,98 @@ component Credits inherits VerticalLayout {
             font-weight: 600;
         }
         Flickable {
-            height: 150px;
+            height: 158px;
             content-width: faces.preferred-width;
             faces := HorizontalLayout {
                 spacing: 14px;
                 alignment: start;
-                for person in Store.details.people: VerticalLayout {
-                    width: 96px;
-                    spacing: 6px;
-                    alignment: start;
-                    HorizontalLayout {
-                        alignment: center;
-                        Rectangle {
-                            width: 84px;
-                            height: 84px;
-                            border-radius: self.width / 2;
-                            clip: true;
-                            background: Theme.surface-2;
-                            if person.photo.width == 0: Text {
-                                text: person.initials;
-                                color: Theme.text-dim;
-                                font-size: 22px;
-                                font-weight: 700;
-                                horizontal-alignment: center;
-                                vertical-alignment: center;
-                            }
-                            Image {
-                                width: 100%;
-                                height: 100%;
-                                source: person.photo;
-                                image-fit: cover;
+                for person in Store.details.people: Rectangle {
+                    width: 102px;
+                    height: 152px;
+                    border-radius: 12px;
+                    background: cast-scope.has-focus ? Theme.surface-2 : transparent;
+                    border-width: cast-scope.has-focus ? 2px : 0px;
+                    border-color: white;
+                    cast-scope := FocusScope {
+                        focus-on-click: false;
+                    }
+                    VerticalLayout {
+                        padding: 4px;
+                        spacing: 6px;
+                        alignment: start;
+                        HorizontalLayout {
+                            alignment: center;
+                            Rectangle {
+                                width: 84px;
+                                height: 84px;
+                                border-radius: self.width / 2;
+                                clip: true;
+                                background: Theme.surface-2;
+                                if person.photo.width == 0: Text {
+                                    text: person.initials;
+                                    color: Theme.text-dim;
+                                    font-size: 22px;
+                                    font-weight: 700;
+                                    horizontal-alignment: center;
+                                    vertical-alignment: center;
+                                }
+                                Image {
+                                    width: 100%;
+                                    height: 100%;
+                                    source: person.photo;
+                                    image-fit: cover;
+                                }
                             }
                         }
-                    }
-                    Text {
-                        text: person.name;
-                        color: Theme.text;
-                        font-size: 12px;
-                        font-weight: 600;
-                        horizontal-alignment: center;
-                        wrap: word-wrap;
-                        max-height: 32px;
-                        overflow: elide;
-                    }
-                    if person.character != "": Text {
-                        text: person.character;
-                        color: Theme.text-faint;
-                        font-size: 11px;
-                        horizontal-alignment: center;
-                        overflow: elide;
+                        Text {
+                            text: person.name;
+                            color: Theme.text;
+                            font-size: 12px;
+                            font-weight: 600;
+                            horizontal-alignment: center;
+                            wrap: word-wrap;
+                            max-height: 32px;
+                            overflow: elide;
+                        }
+                        if person.character != "": Text {
+                            text: person.character;
+                            color: Theme.text-faint;
+                            font-size: 11px;
+                            horizontal-alignment: center;
+                            overflow: elide;
+                        }
                     }
                 }
             }
         }
     }
-    if Store.details.people.length == 0 && Store.details.cast != "": HorizontalLayout {
-        spacing: 12px;
-        Text {
-            text: "Cast";
-            width: 70px;
-            color: Theme.text-faint;
-            font-weight: 600;
+    if Store.details.people.length == 0 && Store.details.cast != "": Rectangle {
+        border-radius: 10px;
+        background: cast-text-scope.has-focus ? Theme.surface-2 : transparent;
+        border-width: cast-text-scope.has-focus ? 1px : 0px;
+        border-color: #ffffff44;
+        height: cast-text-row.preferred-height;
+        cast-text-scope := FocusScope {
+            focus-on-click: false;
         }
-        Text {
-            text: Store.details.cast;
-            color: Theme.text-dim;
-            wrap: word-wrap;
-            horizontal-alignment: start;
+        cast-text-row := HorizontalLayout {
+            padding: 6px;
+            spacing: 12px;
+            Text {
+                text: "Cast";
+                width: 70px;
+                color: Theme.text-faint;
+                font-weight: 600;
+            }
+            Text {
+                text: Store.details.cast;
+                color: Theme.text-dim;
+                wrap: word-wrap;
+                horizontal-alignment: start;
+            }
         }
     }
-    if Store.details.director != "": HorizontalLayout {
+    if !Store.android-ui && Store.details.director != "": HorizontalLayout {
         spacing: 12px;
         Text {
             text: "Director";
@@ -301,8 +323,24 @@ component EpisodeItem inherits Rectangle {
     // The row grows with its content, so long plots wrap instead of being cut off.
     height: row.preferred-height;
     border-radius: 12px;
-    background: touch.has-hover ? Theme.surface-2 : Theme.surface;
+    background: (touch.has-hover || ep-scope.has-focus) ? Theme.surface-2 : Theme.surface;
+    border-width: ep-scope.has-focus ? 2px : 0px;
+    border-color: Theme.accent;
     animate background { duration: 120ms; }
+    ep-scope := FocusScope {
+        focus-on-click: false;
+        key-pressed(event) => {
+            if event.text == Key.Return || event.text == Key.Space {
+                if (root.available) {
+                    Store.play-episode(root.index);
+                } else {
+                    Store.episode-sources(root.index);
+                }
+                return accept;
+            }
+            return reject;
+        }
+    }
     touch := TouchArea {
         mouse-cursor: pointer;
         clicked => {
@@ -427,6 +465,368 @@ component EpisodeItem inherits Rectangle {
     }
 }
 
+// AIOStreams-inspired full-bleed cover + metadata hero for Android TV / Android.
+component AioBanner inherits Rectangle {
+    // 1080p Android TV at 2x scale has ~730px content width beside the sidebar, so show the
+    // side-by-side cover + metadata layout starting at 620px.
+    property <bool> wide: root.width > 620px;
+    property <length> poster-w: root.width > 900px ? 210px : 164px;
+    height: wide ? max(360px, info.preferred-height + 52px) : info.preferred-height + 160px;
+    clip: true;
+    background: @linear-gradient(160deg, Store.details.tint.darker(0.35) 0%, Theme.bg 88%);
+
+    // Full-bleed backdrop, or blurred poster wash when no landscape backdrop exists.
+    if Store.details.backdrop.width > 0: Image {
+        width: 100%;
+        height: 100%;
+        source: Store.details.backdrop;
+        image-fit: cover;
+        opacity: 0.9;
+    }
+    if Store.details.backdrop.width == 0 && Store.details.backdrop-wash.width > 0: Image {
+        x: -parent.width * 0.05;
+        y: -parent.height * 0.05;
+        width: parent.width * 1.1;
+        height: parent.height * 1.1;
+        source: Store.details.backdrop-wash;
+        image-fit: cover;
+        opacity: 0.55;
+    }
+    // Side shade: keeps left metadata crisp while letting artwork breathe on the right.
+    Rectangle {
+        background: @linear-gradient(90deg, Theme.bg.with-alpha(0.96) 0%, Theme.bg.with-alpha(0.84) 38%, Theme.bg.with-alpha(0.32) 72%, Theme.bg.with-alpha(0.10) 100%);
+    }
+    // Bottom shade: melts seamlessly into the page background.
+    Rectangle {
+        background: @linear-gradient(0deg, Theme.bg 0%, Theme.bg.with-alpha(0.72) 24%, Theme.bg.with-alpha(0) 62%);
+    }
+
+    HorizontalLayout {
+        padding-left: 88px;
+        padding-right: Theme.page-padding;
+        padding-top: 28px;
+        padding-bottom: 24px;
+        spacing: 28px;
+        if wide: VerticalLayout {
+            alignment: center;
+            Rectangle {
+                width: root.poster-w;
+                height: root.poster-w * 1.5;
+                border-radius: 14px;
+                clip: true;
+                background: @linear-gradient(160deg, Store.details.tint 0%, Store.details.tint.darker(0.6) 100%);
+                border-width: 1px;
+                border-color: #ffffff26;
+                drop-shadow-blur: 30px;
+                drop-shadow-color: #000000c0;
+                Text {
+                    width: parent.width - 20px;
+                    text: Store.details.title;
+                    color: white;
+                    font-size: 16px;
+                    font-weight: 700;
+                    wrap: word-wrap;
+                    horizontal-alignment: center;
+                    visible: Store.details.poster.width == 0;
+                }
+                Image {
+                    width: 100%;
+                    height: 100%;
+                    source: Store.details.poster;
+                    image-fit: cover;
+                }
+            }
+        }
+        info := VerticalLayout {
+            spacing: 10px;
+            alignment: center;
+            // Title logo when available, otherwise bold display title.
+            if Store.details.logo.width > 0: HorizontalLayout {
+                alignment: start;
+                Image {
+                    height: 64px;
+                    max-width: 360px;
+                    source: Store.details.logo;
+                    image-fit: contain;
+                    horizontal-alignment: left;
+                }
+            }
+            if Store.details.logo.width == 0: Text {
+                text: Store.details.title;
+                color: Theme.text;
+                font-size: wide ? 32px : 26px;
+                font-weight: 800;
+                wrap: word-wrap;
+                horizontal-alignment: start;
+            }
+            // Keep the title text subtly visible under the logo so the name is always readable.
+            if Store.details.logo.width > 0: Text {
+                text: Store.details.title;
+                color: Theme.text.with-alpha(0.75);
+                font-size: 14px;
+                font-weight: 600;
+                overflow: elide;
+                horizontal-alignment: start;
+            }
+            // AIOStreams-style metadata facts row: rating badge · year · runtime · kind · provider.
+            HorizontalLayout {
+                spacing: 10px;
+                alignment: start;
+                if Store.details.rating != "": Rectangle {
+                    height: 26px;
+                    width: rating-row.preferred-width + 18px;
+                    border-radius: 13px;
+                    background: #f59e0b26;
+                    border-width: 1px;
+                    border-color: #f59e0b66;
+                    rating-row := HorizontalLayout {
+                        padding-left: 9px;
+                        padding-right: 9px;
+                        spacing: 4px;
+                        alignment: center;
+                        Icon {
+                            y: (parent.height - self.height) / 2;
+                            path: Icons.star;
+                            size: 14px;
+                            color: Theme.orange;
+                        }
+                        Text {
+                            text: Store.details.rating;
+                            color: #fde68a;
+                            font-size: 13px;
+                            font-weight: 800;
+                            vertical-alignment: center;
+                        }
+                    }
+                }
+                if Store.details.year != "": Text {
+                    text: Store.details.year;
+                    color: Theme.text;
+                    font-size: 15px;
+                    font-weight: 600;
+                    vertical-alignment: center;
+                }
+                if Store.details.year != "" && Store.details.runtime != "": Text {
+                    text: "·";
+                    color: #ffffff55;
+                    font-size: 16px;
+                    font-weight: 700;
+                    vertical-alignment: center;
+                }
+                if Store.details.runtime != "": Text {
+                    text: Store.details.runtime;
+                    color: Theme.text-dim;
+                    font-size: 15px;
+                    vertical-alignment: center;
+                }
+                if Store.details.kind-label != "": Rectangle {
+                    height: 24px;
+                    width: kind-txt.preferred-width + 16px;
+                    border-radius: 12px;
+                    background: #ffffff14;
+                    border-width: 1px;
+                    border-color: #ffffff24;
+                    kind-txt := Text {
+                        text: Store.details.kind-label;
+                        color: Theme.text;
+                        font-size: 12px;
+                        font-weight: 600;
+                    }
+                }
+                if Store.details.provider != "": Rectangle {
+                    height: 24px;
+                    width: prov-txt.preferred-width + 16px;
+                    border-radius: 12px;
+                    background: Store.details.kind >= 3 ? Theme.warm-gradient : Theme.accent-gradient;
+                    prov-txt := Text {
+                        text: Store.details.provider;
+                        color: white;
+                        font-size: 10px;
+                        font-weight: 800;
+                        letter-spacing: 0.8px;
+                    }
+                }
+                if Store.details.loading: LoadingDots { }
+            }
+            // Frosted glass genre pills.
+            if Store.details.genres.length > 0: HorizontalLayout {
+                spacing: 8px;
+                alignment: start;
+                for chip in Store.details.genres: Rectangle {
+                    height: 26px;
+                    width: g-text.preferred-width + 20px;
+                    border-radius: 13px;
+                    background: #ffffff14;
+                    border-width: 1px;
+                    border-color: #ffffff24;
+                    g-text := Text {
+                        text: chip.text;
+                        color: Theme.text.with-alpha(0.92);
+                        font-size: 12px;
+                        font-weight: 600;
+                    }
+                }
+            }
+            if Store.details.plot != "": Text {
+                text: Store.details.plot;
+                color: Theme.text.with-alpha(0.86);
+                font-size: 14px;
+                wrap: word-wrap;
+                overflow: elide;
+                height: min(self.preferred-height, wide ? 86px : 112px);
+                horizontal-alignment: start;
+            }
+            HorizontalLayout {
+                spacing: 10px;
+                alignment: start;
+                if Store.details.can-play: PillButton {
+                    primary: true;
+                    icon: Icons.play;
+                    text: Store.details.play-label;
+                    clicked => {
+                        Store.play-details();
+                    }
+                }
+                if Store.details.can-sources: PillButton {
+                    icon: Icons.layers;
+                    text: "Sources";
+                    tint: #ffffff1a;
+                    clicked => {
+                        Store.details-sources();
+                    }
+                }
+                if Store.details.can-download && Store.details.download-state == 0: PillButton {
+                    icon: Icons.download;
+                    text: "Download";
+                    tint: #ffffff1a;
+                    clicked => {
+                        Store.download-details();
+                    }
+                }
+                if Store.details.download-state == 1 || Store.details.download-state == 2: PillButton {
+                    icon: Icons.close;
+                    text: Store.details.download-state == 1 ? "Queued" : "Downloading " + round(Store.details.download-progress * 100) + "%";
+                    tint: #ffffff1a;
+                    clicked => {
+                        Store.cancel-download-details();
+                    }
+                }
+                if Store.details.download-state == 3: PillButton {
+                    icon: Icons.check-circle;
+                    text: "Downloaded";
+                    tint: Theme.green.with-alpha(0.3);
+                    enabled: false;
+                }
+                if Store.details.download-state == 4: PillButton {
+                    icon: Icons.refresh;
+                    text: "Retry download";
+                    tint: Theme.red.with-alpha(0.3);
+                    clicked => {
+                        Store.download-details();
+                    }
+                }
+                if Store.details.can-favorite: IconButton {
+                    icon: Store.details.favorite ? Icons.heart : Icons.heart-outline;
+                    color: Store.details.favorite ? Theme.pink : Theme.text;
+                    fill: #ffffff1a;
+                    clicked => {
+                        Store.toggle-favorite();
+                    }
+                }
+                if Store.details.trailer != "": IconButton {
+                    icon: Icons.trailer;
+                    fill: #ffffff1a;
+                    clicked => {
+                        Store.open-trailer();
+                    }
+                }
+            }
+        }
+    }
+}
+
+component AioMetaStrip inherits HorizontalLayout {
+    padding-left: 88px;
+    padding-right: Theme.page-padding;
+    Rectangle {
+        border-radius: 14px;
+        background: Theme.surface.with-alpha(0.8);
+        border-width: 1px;
+        border-color: #ffffff16;
+        height: strip-row.preferred-height;
+        strip-row := HorizontalLayout {
+            padding: 16px;
+            spacing: 28px;
+            alignment: start;
+            if Store.details.director != "": VerticalLayout {
+                spacing: 4px;
+                Text {
+                    text: "DIRECTOR";
+                    color: Theme.text-faint;
+                    font-size: 11px;
+                    font-weight: 700;
+                    letter-spacing: 0.9px;
+                }
+                Text {
+                    text: Store.details.director;
+                    color: Theme.text;
+                    font-size: 14px;
+                    font-weight: 600;
+                    overflow: elide;
+                }
+            }
+            if Store.details.year != "": VerticalLayout {
+                spacing: 4px;
+                Text {
+                    text: "RELEASED";
+                    color: Theme.text-faint;
+                    font-size: 11px;
+                    font-weight: 700;
+                    letter-spacing: 0.9px;
+                }
+                Text {
+                    text: Store.details.year;
+                    color: Theme.text;
+                    font-size: 14px;
+                    font-weight: 600;
+                }
+            }
+            if Store.details.runtime != "": VerticalLayout {
+                spacing: 4px;
+                Text {
+                    text: Store.details.kind == 2 || Store.details.kind == 4 ? "SEASONS" : "RUNTIME";
+                    color: Theme.text-faint;
+                    font-size: 11px;
+                    font-weight: 700;
+                    letter-spacing: 0.9px;
+                }
+                Text {
+                    text: Store.details.runtime;
+                    color: Theme.text;
+                    font-size: 14px;
+                    font-weight: 600;
+                }
+            }
+            if Store.details.rating != "": VerticalLayout {
+                spacing: 4px;
+                Text {
+                    text: "RATING";
+                    color: Theme.text-faint;
+                    font-size: 11px;
+                    font-weight: 700;
+                    letter-spacing: 0.9px;
+                }
+                Text {
+                    text: Store.details.rating + " / 10";
+                    color: Theme.text;
+                    font-size: 14px;
+                    font-weight: 600;
+                }
+            }
+        }
+    }
+}
+
 export component DetailsPage inherits Rectangle {
     flick := Flickable {
         content-height: content.preferred-height;
@@ -435,12 +835,14 @@ export component DetailsPage inherits Rectangle {
             alignment: start;
             spacing: 22px;
             padding-bottom: 36px;
-            Banner { }
+            if Store.android-ui: AioBanner { }
+            if !Store.android-ui: Banner { }
+            if Store.android-ui && (Store.details.director != "" || Store.details.year != "" || Store.details.runtime != "" || Store.details.rating != ""): AioMetaStrip { }
             Credits { }
             if Store.seasons.length > 0: VerticalLayout {
                 spacing: 14px;
                 HorizontalLayout {
-                    padding-left: Theme.page-padding;
+                    padding-left: Store.android-ui ? 88px : Theme.page-padding;
                     padding-right: Theme.page-padding;
                     SectionTitle {
                         text: "Episodes";
@@ -450,18 +852,30 @@ export component DetailsPage inherits Rectangle {
                     height: 42px;
                     content-width: season-row.preferred-width;
                     season-row := HorizontalLayout {
-                        padding-left: Theme.page-padding;
+                        padding-left: Store.android-ui ? 88px : Theme.page-padding;
                         padding-right: Theme.page-padding;
                         spacing: 8px;
                         for season[i] in Store.seasons: Rectangle {
                             height: 36px;
                             width: season-text.preferred-width + 28px;
                             border-radius: 18px;
-                            background: i == Store.season-index ? Theme.accent-gradient : season-touch.has-hover ? Theme.surface-3 : Theme.surface-2;
+                            background: i == Store.season-index ? Theme.accent-gradient : (season-touch.has-hover || season-scope.has-focus) ? Theme.surface-3 : Theme.surface-2;
+                            border-width: season-scope.has-focus ? 2px : 0px;
+                            border-color: white;
                             season-text := Text {
                                 text: season;
                                 color: Theme.text;
                                 font-weight: i == Store.season-index ? 700 : 500;
+                            }
+                            season-scope := FocusScope {
+                                focus-on-click: false;
+                                key-pressed(event) => {
+                                    if event.text == Key.Return || event.text == Key.Space {
+                                        Store.select-season(i);
+                                        return accept;
+                                    }
+                                    return reject;
+                                }
                             }
                             season-touch := TouchArea {
                                 mouse-cursor: pointer;
@@ -473,7 +887,7 @@ export component DetailsPage inherits Rectangle {
                     }
                 }
                 VerticalLayout {
-                    padding-left: Theme.page-padding;
+                    padding-left: Store.android-ui ? 88px : Theme.page-padding;
                     padding-right: Theme.page-padding;
                     spacing: 10px;
                     for episode[i] in Store.episodes: EpisodeItem {
@@ -559,8 +973,21 @@ export component SourcesSheet inherits Rectangle {
                 for stream[i] in Store.sources: Rectangle {
                     height: details-text.preferred-height + 40px;
                     border-radius: 10px;
-                    background: stream-touch.has-hover && stream.playable ? Theme.surface-3 : Theme.surface-2;
+                    background: (stream-touch.has-hover || stream-scope.has-focus) && stream.playable ? Theme.surface-3 : Theme.surface-2;
+                    border-width: stream-scope.has-focus ? 2px : 0px;
+                    border-color: Theme.accent;
                     opacity: stream.playable ? 1 : 0.5;
+                    stream-scope := FocusScope {
+                        enabled: stream.playable;
+                        focus-on-click: false;
+                        key-pressed(event) => {
+                            if event.text == Key.Return || event.text == Key.Space {
+                                Store.play-source(i);
+                                return accept;
+                            }
+                            return reject;
+                        }
+                    }
                     stream-touch := TouchArea {
                         mouse-cursor: stream.playable ? pointer : default;
                         enabled: stream.playable;

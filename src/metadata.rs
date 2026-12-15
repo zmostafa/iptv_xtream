@@ -76,7 +76,7 @@ pub struct Metadata {
 
 impl Metadata {
     pub fn new(db: Database) -> Self {
-        let client = reqwest::Client::builder()
+        let client = crate::api::configure_tls(reqwest::Client::builder())
             .connect_timeout(Duration::from_secs(10))
             .timeout(Duration::from_secs(30))
             .pool_max_idle_per_host(4)
@@ -95,6 +95,12 @@ impl Metadata {
     pub fn cached(&self, kind: Kind, key: &str) -> Option<Option<Meta>> {
         let cached: Cached = self.db.get(&Self::cache_key(kind, key))?;
         let partial = cached.meta.as_ref().is_none_or(|m| m.name.is_empty());
+        // On Android, misses cached before the pure-Rust TLS roots fix (2026-12-15) were
+        // caused by the broken platform verifier; re-fetch them now that HTTPS works.
+        #[cfg(target_os = "android")]
+        if partial && cached.fetched_at < 1_797_333_000 {
+            return None;
+        }
         if partial && now_secs().saturating_sub(cached.fetched_at) > MISS_TTL_SECS {
             return None;
         }

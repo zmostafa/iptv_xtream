@@ -1,13 +1,15 @@
 export global Theme {
-    out property <color> bg: #0c0e16;
-    out property <color> sidebar: #10131d;
-    out property <color> surface: #161a26;
-    out property <color> surface-2: #1e2333;
-    out property <color> surface-3: #283044;
-    out property <color> border: #2a3145;
-    out property <color> text: #eef0f7;
-    out property <color> text-dim: #a5abbf;
-    out property <color> text-faint: #6b7289;
+    // AIOStreams obsidian cinema palette (enabled on Android first; desktop/iOS keep defaults).
+    in-out property <bool> aio: false;
+    out property <color> bg: aio ? #08090d : #0c0e16;
+    out property <color> sidebar: aio ? #0c0d14 : #10131d;
+    out property <color> surface: aio ? #12141e : #161a26;
+    out property <color> surface-2: aio ? #191c2a : #1e2333;
+    out property <color> surface-3: aio ? #23283b : #283044;
+    out property <color> border: aio ? #ffffff1a : #2a3145;
+    out property <color> text: aio ? #f4f5f8 : #eef0f7;
+    out property <color> text-dim: aio ? #9ca3b8 : #a5abbf;
+    out property <color> text-faint: aio ? #646b82 : #6b7289;
     // Set from Settings › Appearance.
     in-out property <color> accent: #8b5cf6;
     in-out property <color> accent-2: #3b82f6;

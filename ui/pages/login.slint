@@ -1,8 +1,22 @@
 import { Theme, Icons } from "../theme.slint";
 import { Store } from "../store.slint";
+import { Page } from "../types.slint";
 import { FormField, PillButton, Icon, LoadingDots } from "../widgets.slint";
 
 export component LoginPage inherits Rectangle {
+    forward-focus: url-field;
+    // Wait a tick so App::start() can set Store.android-ui and navigate away for saved logins
+    // without flashing the soft keyboard on Android TV at startup.
+    Timer {
+        interval: 60ms;
+        running: true;
+        triggered => {
+            self.running = false;
+            if !Store.android-ui && Store.page == Page.login {
+                url-field.focus-box();
+            }
+        }
+    }
     background: @radial-gradient(circle, #2a1d5a 0%, Theme.bg 70%);
     Image {
         width: 100%;
@@ -52,29 +66,33 @@ export component LoginPage inherits Rectangle {
                     }
                 }
             }
-            FormField {
+            url-field := FormField {
                 label: "SERVER URL";
                 placeholder: "http://provider.example:8080";
                 text <=> Store.login-url;
                 accepted => {
-                    Store.login();
+                    user-field.focus-box();
                 }
             }
-            FormField {
+            user-field := FormField {
                 label: "USERNAME";
                 placeholder: "Username";
                 text <=> Store.login-user;
                 accepted => {
-                    Store.login();
+                    pass-field.focus-box();
                 }
             }
-            FormField {
+            pass-field := FormField {
                 label: "PASSWORD";
                 placeholder: "Password";
                 password: true;
                 text <=> Store.login-pass;
                 accepted => {
-                    Store.login();
+                    if Store.login-url != "" && Store.login-user != "" && Store.login-pass != "" {
+                        Store.login();
+                    } else {
+                        Store.focus-move(0, 1);
+                    }
                 }
             }
             if Store.login-error != "": Rectangle {

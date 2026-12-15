@@ -1,7 +1,8 @@
 #[cfg(feature = "embedded-player")]
 pub mod embedded;
 mod external;
-#[cfg(target_os = "ios")]
+/// The platform's own player (iOS and Android); see the module for what each one does.
+#[cfg(any(target_os = "ios", target_os = "android"))]
 pub mod native;
 
 pub use external::ExternalPlayer;
@@ -19,10 +20,11 @@ pub struct PlayItem {
 }
 
 /// What the player shows while a video opens or buffers: the title's backdrop, dimmed, with its
-/// logo pulsing in the middle (the title itself when there is no logo). URLs; empty when unknown.
+/// cover and logo/title in the middle. URLs; empty when unknown.
 #[derive(Clone, Debug, Default)]
 pub struct Artwork {
     pub backdrop: String,
+    pub poster: String,
     pub logo: String,
 }
 

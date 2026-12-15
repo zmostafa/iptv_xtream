@@ -61,7 +61,9 @@ impl EmbeddedPlayer {
         let watch_later_dir = watch_later_dir.to_string_lossy().to_string();
         let mpv = Mpv::with_initializer(|init| {
             init.set_option("vo", "libmpv")?;
-            init.set_option("hwdec", "auto-safe")?;
+            // Android decodes with MediaCodec and copies each frame back to memory: the render API
+            // can't share the decoder's surface. Desktop keeps the zero-copy hardware decoders.
+            init.set_option("hwdec", if cfg!(target_os = "android") { "auto-copy" } else { "auto-safe" })?;
             // Never block the GUI thread inside `render` waiting for the frame's display time.
             init.set_option("video-timing-offset", "0")?;
             init.set_option("keep-open", "yes")?;
@@ -164,8 +166,7 @@ impl EmbeddedPlayer {
         state.surface = Some(surface);
 
         if dirty {
-            let draw_fbo = gl.get_parameter_i32(glow::DRAW_FRAMEBUFFER_BINDING);
-            let read_fbo = gl.get_parameter_i32(glow::READ_FRAMEBUFFER_BINDING);
+            let saved = SavedGlState::save(gl);
             if let Err(err) =
                 state
                     .render
@@ -173,8 +174,7 @@ impl EmbeddedPlayer {
             {
                 log::warn!("[PLAYER] Render failed: {err}");
             }
-            gl.bind_framebuffer(glow::DRAW_FRAMEBUFFER, framebuffer(draw_fbo));
-            gl.bind_framebuffer(glow::READ_FRAMEBUFFER, framebuffer(read_fbo));
+            saved.restore(gl);
         }
         Some(surface)
     }
@@ -321,6 +321,137 @@ fn framebuffer(name: i32) -> Option<glow::Framebuffer> {
 
 fn texture(name: i32) -> Option<glow::Texture> {
     NonZeroU32::new(name as u32).map(glow::NativeTexture)
+}
+
+fn program(name: i32) -> Option<glow::Program> {
+    NonZeroU32::new(name as u32).map(glow::NativeProgram)
+}
+
+fn vertex_array(name: i32) -> Option<glow::VertexArray> {
+    NonZeroU32::new(name as u32).map(glow::NativeVertexArray)
+}
+
+fn buffer(name: i32) -> Option<glow::Buffer> {
+    NonZeroU32::new(name as u32).map(glow::NativeBuffer)
+}
+
+/// Saves and restores the OpenGL / GLES3 state that libmpv mutates during rendering.
+///
+/// Slint's Skia renderer (used on Android) caches GL state across `BeforeRendering` and does not
+/// call `GrDirectContext::resetContext()` after the notifier returns, so leaving libmpv's state
+/// or a stray GL error active causes Skia's `flush()` to abort the frame.
+struct SavedGlState {
+    draw_fbo: i32,
+    read_fbo: i32,
+    program: i32,
+    vao: i32,
+    array_buf: i32,
+    element_buf: i32,
+    unpack_buf: i32,
+    active_tex: i32,
+    tex_2d: [i32; 4],
+    viewport: [i32; 4],
+    scissor_box: [i32; 4],
+    scissor_test: bool,
+    blend: bool,
+    blend_src_rgb: i32,
+    blend_dst_rgb: i32,
+    blend_src_alpha: i32,
+    blend_dst_alpha: i32,
+    blend_eq_rgb: i32,
+    blend_eq_alpha: i32,
+    cull_face: bool,
+    depth_test: bool,
+    stencil_test: bool,
+    unpack_alignment: i32,
+}
+
+impl SavedGlState {
+    unsafe fn save(gl: &glow::Context) -> Self {
+        let active_tex = gl.get_parameter_i32(glow::ACTIVE_TEXTURE);
+        let mut tex_2d = [0i32; 4];
+        for (i, slot) in tex_2d.iter_mut().enumerate() {
+            gl.active_texture(glow::TEXTURE0 + i as u32);
+            *slot = gl.get_parameter_i32(glow::TEXTURE_BINDING_2D);
+        }
+        gl.active_texture(active_tex as u32);
+
+        let mut viewport = [0i32; 4];
+        gl.get_parameter_i32_slice(glow::VIEWPORT, &mut viewport);
+        let mut scissor_box = [0i32; 4];
+        gl.get_parameter_i32_slice(glow::SCISSOR_BOX, &mut scissor_box);
+
+        Self {
+            draw_fbo: gl.get_parameter_i32(glow::DRAW_FRAMEBUFFER_BINDING),
+            read_fbo: gl.get_parameter_i32(glow::READ_FRAMEBUFFER_BINDING),
+            program: gl.get_parameter_i32(glow::CURRENT_PROGRAM),
+            vao: gl.get_parameter_i32(glow::VERTEX_ARRAY_BINDING),
+            array_buf: gl.get_parameter_i32(glow::ARRAY_BUFFER_BINDING),
+            element_buf: gl.get_parameter_i32(glow::ELEMENT_ARRAY_BUFFER_BINDING),
+            unpack_buf: gl.get_parameter_i32(glow::PIXEL_UNPACK_BUFFER_BINDING),
+            active_tex,
+            tex_2d,
+            viewport,
+            scissor_box,
+            scissor_test: gl.is_enabled(glow::SCISSOR_TEST),
+            blend: gl.is_enabled(glow::BLEND),
+            blend_src_rgb: gl.get_parameter_i32(glow::BLEND_SRC_RGB),
+            blend_dst_rgb: gl.get_parameter_i32(glow::BLEND_DST_RGB),
+            blend_src_alpha: gl.get_parameter_i32(glow::BLEND_SRC_ALPHA),
+            blend_dst_alpha: gl.get_parameter_i32(glow::BLEND_DST_ALPHA),
+            blend_eq_rgb: gl.get_parameter_i32(glow::BLEND_EQUATION_RGB),
+            blend_eq_alpha: gl.get_parameter_i32(glow::BLEND_EQUATION_ALPHA),
+            cull_face: gl.is_enabled(glow::CULL_FACE),
+            depth_test: gl.is_enabled(glow::DEPTH_TEST),
+            stencil_test: gl.is_enabled(glow::STENCIL_TEST),
+            unpack_alignment: gl.get_parameter_i32(glow::UNPACK_ALIGNMENT),
+        }
+    }
+
+    unsafe fn restore(&self, gl: &glow::Context) {
+        gl.bind_framebuffer(glow::DRAW_FRAMEBUFFER, framebuffer(self.draw_fbo));
+        gl.bind_framebuffer(glow::READ_FRAMEBUFFER, framebuffer(self.read_fbo));
+        gl.use_program(program(self.program));
+        gl.bind_vertex_array(vertex_array(self.vao));
+        gl.bind_buffer(glow::ARRAY_BUFFER, buffer(self.array_buf));
+        gl.bind_buffer(glow::ELEMENT_ARRAY_BUFFER, buffer(self.element_buf));
+        gl.bind_buffer(glow::PIXEL_UNPACK_BUFFER, buffer(self.unpack_buf));
+        for (i, &tex) in self.tex_2d.iter().enumerate() {
+            gl.active_texture(glow::TEXTURE0 + i as u32);
+            gl.bind_texture(glow::TEXTURE_2D, texture(tex));
+        }
+        gl.active_texture(self.active_tex as u32);
+        gl.viewport(self.viewport[0], self.viewport[1], self.viewport[2], self.viewport[3]);
+        gl.scissor(self.scissor_box[0], self.scissor_box[1], self.scissor_box[2], self.scissor_box[3]);
+        set_enabled(gl, glow::SCISSOR_TEST, self.scissor_test);
+        set_enabled(gl, glow::BLEND, self.blend);
+        gl.blend_func_separate(
+            self.blend_src_rgb as u32,
+            self.blend_dst_rgb as u32,
+            self.blend_src_alpha as u32,
+            self.blend_dst_alpha as u32,
+        );
+        gl.blend_equation_separate(self.blend_eq_rgb as u32, self.blend_eq_alpha as u32);
+        set_enabled(gl, glow::CULL_FACE, self.cull_face);
+        set_enabled(gl, glow::DEPTH_TEST, self.depth_test);
+        set_enabled(gl, glow::STENCIL_TEST, self.stencil_test);
+        gl.pixel_store_i32(glow::UNPACK_ALIGNMENT, self.unpack_alignment);
+        gl.color_mask(true, true, true, true);
+        // Drain any GL error left by libmpv probing optional extensions so Skia's flush succeeds.
+        for _ in 0..16 {
+            if gl.get_error() == glow::NO_ERROR {
+                break;
+            }
+        }
+    }
+}
+
+unsafe fn set_enabled(gl: &glow::Context, cap: u32, enabled: bool) {
+    if enabled {
+        gl.enable(cap);
+    } else {
+        gl.disable(cap);
+    }
 }
 
 unsafe fn allocate_texture(gl: &glow::Context, tex: glow::Texture, width: i32, height: i32) {
