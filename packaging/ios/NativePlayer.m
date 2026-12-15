@@ -1049,47 +1049,84 @@ static XtreamPlayerViewController *gPlayerRef;
     if (_player.audio.volume <= 0) {
         _player.audio.volume = 100;
     }
-    // Re-selecting the active audio track forces VLCKit's audiounit_ios to reopen CoreAudio
-    // if iOS tore it down during a phone or FaceTime call.
-    int track = _player.currentAudioTrackIndex;
-    if (track >= 0) {
-        _player.currentAudioTrackIndex = -1;
-        _player.currentAudioTrackIndex = track;
+    if (!resume) {
+        return;
     }
-    if (resume && !_player.isPlaying) {
+    int beforeMs = _player.time.intValue;
+    int beforeDisp = _player.media.statistics.displayedPictures;
+    NSInteger beforeIndex = _index;
+    if (!_player.isPlaying) {
         [_player play];
     }
+    // VLCKit's audiounit_ios / VideoToolbox clock can stay wedged after a phone or FaceTime
+    // call even after [_player play]. If neither timestamp nor displayed frames advance within
+    // 1.5s, cleanly reopen the current item at its last position.
+    __weak typeof(self) weakSelf = self;
+    dispatch_after(dispatch_time(DISPATCH_TIME_NOW, (int64_t)(1.5 * NSEC_PER_SEC)), dispatch_get_main_queue(), ^{
+        XtreamPlayerViewController *me = weakSelf;
+        if (!me || me->_closing || !me->_player || me->_index != beforeIndex) {
+            return;
+        }
+        int nowMs = me->_player.time.intValue;
+        int nowDisp = me->_player.media.statistics.displayedPictures;
+        if (nowMs == beforeMs && nowDisp == beforeDisp) {
+            double resumeSec = (!me->_live && beforeMs > 0) ? (beforeMs / 1000.0) : 0.0;
+            XtreamLog(@"Playback wedged after audio interruption at %.1fs; reopening stream", resumeSec);
+            if (!me->_live && resumeSec > 0 && me->_index >= 0 && me->_index < (NSInteger)me->_items.count) {
+                NSMutableArray<NSDictionary *> *updated = [me->_items mutableCopy];
+                NSMutableDictionary *item = [updated[me->_index] mutableCopy];
+                item[@"resume"] = @(resumeSec);
+                updated[me->_index] = item;
+                me->_items = updated;
+            }
+            [me->_player stop];
+            ActivateAudioSession();
+            [me startCurrentItem];
+        }
+    });
 }
 
 - (void)audioSessionInterrupted:(NSNotification *)notification {
-    NSUInteger type = [notification.userInfo[AVAudioSessionInterruptionTypeKey] unsignedIntegerValue];
-    if (type == AVAudioSessionInterruptionTypeBegan) {
-        _wasPlayingBeforeInterruption = _player.isPlaying;
-        XtreamLog(@"Audio interruption began (wasPlaying=%d)", _wasPlayingBeforeInterruption);
-        if (_wasPlayingBeforeInterruption) {
-            [_player pause];
+    NSDictionary *info = notification.userInfo;
+    dispatch_async(dispatch_get_main_queue(), ^{
+        if (self->_closing || !self->_player) {
+            return;
         }
-    } else if (type == AVAudioSessionInterruptionTypeEnded) {
-        NSUInteger options = [notification.userInfo[AVAudioSessionInterruptionOptionKey] unsignedIntegerValue];
-        BOOL shouldResume = (options & AVAudioSessionInterruptionOptionShouldResume) != 0;
-        XtreamLog(@"Audio interruption ended (shouldResume=%d, wasPlaying=%d)", shouldResume, _wasPlayingBeforeInterruption);
-        BOOL resume = shouldResume || _wasPlayingBeforeInterruption;
-        _wasPlayingBeforeInterruption = NO;
-        [self restoreAudioAndResume:resume];
-    }
+        NSUInteger type = [info[AVAudioSessionInterruptionTypeKey] unsignedIntegerValue];
+        if (type == AVAudioSessionInterruptionTypeBegan) {
+            self->_wasPlayingBeforeInterruption = self->_player.isPlaying;
+            XtreamLog(@"Audio interruption began (wasPlaying=%d)", self->_wasPlayingBeforeInterruption);
+            if (self->_wasPlayingBeforeInterruption) {
+                [self->_player pause];
+            }
+        } else if (type == AVAudioSessionInterruptionTypeEnded) {
+            NSUInteger options = [info[AVAudioSessionInterruptionOptionKey] unsignedIntegerValue];
+            BOOL shouldResume = (options & AVAudioSessionInterruptionOptionShouldResume) != 0;
+            XtreamLog(@"Audio interruption ended (shouldResume=%d, wasPlaying=%d)",
+                      shouldResume, self->_wasPlayingBeforeInterruption);
+            BOOL resume = shouldResume || self->_wasPlayingBeforeInterruption;
+            self->_wasPlayingBeforeInterruption = NO;
+            [self restoreAudioAndResume:resume];
+        }
+    });
 }
 
 - (void)audioRouteChanged:(NSNotification *)notification {
-    NSUInteger reason = [notification.userInfo[AVAudioSessionRouteChangeReasonKey] unsignedIntegerValue];
-    XtreamLog(@"Audio route changed (reason=%lu)", (unsigned long)reason);
-    if (reason == AVAudioSessionRouteChangeReasonOldDeviceUnavailable && _player.isPlaying) {
-        [_player pause];
-    }
+    NSDictionary *info = notification.userInfo;
+    dispatch_async(dispatch_get_main_queue(), ^{
+        NSUInteger reason = [info[AVAudioSessionRouteChangeReasonKey] unsignedIntegerValue];
+        XtreamLog(@"Audio route changed (reason=%lu)", (unsigned long)reason);
+        if (reason == AVAudioSessionRouteChangeReasonOldDeviceUnavailable && self->_player.isPlaying) {
+            [self->_player pause];
+        }
+    });
 }
 
 - (void)mediaServicesReset:(NSNotification *)notification {
-    XtreamLog(@"AVAudioSession media services were reset");
-    [self restoreAudioAndResume:_player.isPlaying];
+    dispatch_async(dispatch_get_main_queue(), ^{
+        XtreamLog(@"AVAudioSession media services were reset");
+        [self restoreAudioAndResume:self->_player.isPlaying || self->_wasPlayingBeforeInterruption];
+    });
 }
 
 - (void)appDidBecomeActive:(NSNotification *)notification {
