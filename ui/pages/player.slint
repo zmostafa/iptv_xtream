@@ -8,6 +8,8 @@ export component PlayerPage inherits Rectangle {
     background: black;
     property <bool> controls-visible: false;
     property <bool> seeking;
+    // Active button index in the TV OSD bar (-1 = quick-seek mode, 0..8 = Back, Prev, -10s, Play/Pause, +30s, Next, Subtitles, Audio, Mute).
+    property <int> osd-focus: -1;
 
     function poke() {
         root.controls-visible = true;
@@ -15,12 +17,77 @@ export component PlayerPage inherits Rectangle {
         hide-timer.running = true;
     }
 
+    function button-visible(idx: int) -> bool {
+        if (idx == 0 || idx == 3 || idx == 6 || idx == 7 || idx == 8) {
+            return true;
+        }
+        if (idx == 1) {
+            return Store.player-has-previous;
+        }
+        if (idx == 2 || idx == 4) {
+            return !Store.player-live;
+        }
+        if (idx == 5) {
+            return Store.player-has-next;
+        }
+        return false;
+    }
+
+    function step-osd(dir: int) {
+        if (root.osd-focus < 0) {
+            root.osd-focus = 3;
+            return;
+        }
+        if (dir > 0) {
+            if (root.osd-focus < 1 && root.button-visible(1)) { root.osd-focus = 1; return; }
+            if (root.osd-focus < 2 && root.button-visible(2)) { root.osd-focus = 2; return; }
+            if (root.osd-focus < 3 && root.button-visible(3)) { root.osd-focus = 3; return; }
+            if (root.osd-focus < 4 && root.button-visible(4)) { root.osd-focus = 4; return; }
+            if (root.osd-focus < 5 && root.button-visible(5)) { root.osd-focus = 5; return; }
+            if (root.osd-focus < 6 && root.button-visible(6)) { root.osd-focus = 6; return; }
+            if (root.osd-focus < 7 && root.button-visible(7)) { root.osd-focus = 7; return; }
+            if (root.osd-focus < 8 && root.button-visible(8)) { root.osd-focus = 8; return; }
+        } else {
+            if (root.osd-focus > 7 && root.button-visible(7)) { root.osd-focus = 7; return; }
+            if (root.osd-focus > 6 && root.button-visible(6)) { root.osd-focus = 6; return; }
+            if (root.osd-focus > 5 && root.button-visible(5)) { root.osd-focus = 5; return; }
+            if (root.osd-focus > 4 && root.button-visible(4)) { root.osd-focus = 4; return; }
+            if (root.osd-focus > 3 && root.button-visible(3)) { root.osd-focus = 3; return; }
+            if (root.osd-focus > 2 && root.button-visible(2)) { root.osd-focus = 2; return; }
+            if (root.osd-focus > 1 && root.button-visible(1)) { root.osd-focus = 1; return; }
+            if (root.osd-focus > 0 && root.button-visible(0)) { root.osd-focus = 0; return; }
+        }
+    }
+
+    function activate-osd() {
+        if (root.osd-focus == 0) {
+            Store.back();
+        } else if (root.osd-focus == 1) {
+            Store.player-previous();
+        } else if (root.osd-focus == 2) {
+            Store.player-seek-relative(-10);
+        } else if (root.osd-focus == 3) {
+            Store.player-toggle-pause();
+        } else if (root.osd-focus == 4) {
+            Store.player-seek-relative(30);
+        } else if (root.osd-focus == 5) {
+            Store.player-next();
+        } else if (root.osd-focus == 6) {
+            Store.player-cycle-subtitles();
+        } else if (root.osd-focus == 7) {
+            Store.player-cycle-audio();
+        } else if (root.osd-focus == 8) {
+            Store.player-toggle-mute();
+        }
+    }
+
     hide-timer := Timer {
-        interval: 3s;
+        interval: Store.android-ui ? 5s : 3s;
         running: false;
         triggered => {
             if (!Store.player-paused && !root.seeking && !controls-touch.has-hover) {
                 root.controls-visible = false;
+                root.osd-focus = -1;
             }
             self.running = false;
         }
@@ -131,18 +198,36 @@ export component PlayerPage inherits Rectangle {
             self.focus();
         }
         key-pressed(event) => {
+            let was-visible = root.controls-visible;
             root.poke();
             // Space, or Select on a TV remote.
             if (event.text == " " || event.text == Key.Return) {
-                Store.player-toggle-pause();
+                if (Store.android-ui) {
+                    if (!was-visible || root.osd-focus < 0) {
+                        root.osd-focus = 3;
+                        Store.player-toggle-pause();
+                    } else {
+                        root.activate-osd();
+                    }
+                } else {
+                    Store.player-toggle-pause();
+                }
                 return accept;
             }
             if (event.text == Key.LeftArrow) {
-                Store.player-seek-relative(-10);
+                if (Store.android-ui && was-visible && root.osd-focus >= 0) {
+                    root.step-osd(-1);
+                } else {
+                    Store.player-seek-relative(-10);
+                }
                 return accept;
             }
             if (event.text == Key.RightArrow) {
-                Store.player-seek-relative(30);
+                if (Store.android-ui && was-visible && root.osd-focus >= 0) {
+                    root.step-osd(1);
+                } else {
+                    Store.player-seek-relative(30);
+                }
                 return accept;
             }
             if (event.text == Key.UpArrow) {
@@ -260,11 +345,18 @@ export component PlayerPage inherits Rectangle {
             padding: 16px;
             spacing: 12px;
             alignment: start;
-            IconButton {
-                icon: Icons.back;
-                fill: #00000060;
-                clicked => {
-                    Store.back();
+            Rectangle {
+                width: 40px;
+                height: 40px;
+                border-radius: 20px;
+                border-width: root.osd-focus == 0 ? 2px : 0px;
+                border-color: white;
+                IconButton {
+                    icon: Icons.back;
+                    fill: root.osd-focus == 0 ? #ffffff30 : #00000060;
+                    clicked => {
+                        Store.back();
+                    }
                 }
             }
             VerticalLayout {
@@ -336,18 +428,34 @@ export component PlayerPage inherits Rectangle {
             }
             HorizontalLayout {
                 spacing: 6px;
-                if Store.player-has-previous: IconButton {
-                    icon: Icons.previous;
-                    color: white;
-                    clicked => {
-                        Store.player-previous();
+                if Store.player-has-previous: Rectangle {
+                    width: 40px;
+                    height: 40px;
+                    border-radius: 20px;
+                    border-width: root.osd-focus == 1 ? 2px : 0px;
+                    border-color: white;
+                    background: root.osd-focus == 1 ? #ffffff28 : transparent;
+                    IconButton {
+                        icon: Icons.previous;
+                        color: white;
+                        clicked => {
+                            Store.player-previous();
+                        }
                     }
                 }
-                if !Store.player-live: IconButton {
-                    icon: Icons.replay10;
-                    color: white;
-                    clicked => {
-                        Store.player-seek-relative(-10);
+                if !Store.player-live: Rectangle {
+                    width: 40px;
+                    height: 40px;
+                    border-radius: 20px;
+                    border-width: root.osd-focus == 2 ? 2px : 0px;
+                    border-color: white;
+                    background: root.osd-focus == 2 ? #ffffff28 : transparent;
+                    IconButton {
+                        icon: Icons.replay10;
+                        color: white;
+                        clicked => {
+                            Store.player-seek-relative(-10);
+                        }
                     }
                 }
                 Rectangle {
@@ -355,6 +463,8 @@ export component PlayerPage inherits Rectangle {
                     height: 52px;
                     border-radius: 26px;
                     background: Theme.accent-gradient;
+                    border-width: root.osd-focus == 3 ? 3px : 0px;
+                    border-color: white;
                     Icon {
                         path: Store.player-paused ? Icons.play : Icons.pause;
                         size: 28px;
@@ -368,18 +478,34 @@ export component PlayerPage inherits Rectangle {
                         }
                     }
                 }
-                if !Store.player-live: IconButton {
-                    icon: Icons.forward10;
-                    color: white;
-                    clicked => {
-                        Store.player-seek-relative(30);
+                if !Store.player-live: Rectangle {
+                    width: 40px;
+                    height: 40px;
+                    border-radius: 20px;
+                    border-width: root.osd-focus == 4 ? 2px : 0px;
+                    border-color: white;
+                    background: root.osd-focus == 4 ? #ffffff28 : transparent;
+                    IconButton {
+                        icon: Icons.forward10;
+                        color: white;
+                        clicked => {
+                            Store.player-seek-relative(30);
+                        }
                     }
                 }
-                if Store.player-has-next: IconButton {
-                    icon: Icons.next;
-                    color: white;
-                    clicked => {
-                        Store.player-next();
+                if Store.player-has-next: Rectangle {
+                    width: 40px;
+                    height: 40px;
+                    border-radius: 20px;
+                    border-width: root.osd-focus == 5 ? 2px : 0px;
+                    border-color: white;
+                    background: root.osd-focus == 5 ? #ffffff28 : transparent;
+                    IconButton {
+                        icon: Icons.next;
+                        color: white;
+                        clicked => {
+                            Store.player-next();
+                        }
                     }
                 }
                 if Store.player-live: HorizontalLayout {
@@ -400,25 +526,49 @@ export component PlayerPage inherits Rectangle {
                     }
                 }
                 Rectangle { }
-                IconButton {
-                    icon: Icons.subtitles;
-                    color: white;
-                    clicked => {
-                        Store.player-cycle-subtitles();
+                Rectangle {
+                    width: 40px;
+                    height: 40px;
+                    border-radius: 20px;
+                    border-width: root.osd-focus == 6 ? 2px : 0px;
+                    border-color: white;
+                    background: root.osd-focus == 6 ? #ffffff28 : transparent;
+                    IconButton {
+                        icon: Icons.subtitles;
+                        color: white;
+                        clicked => {
+                            Store.player-cycle-subtitles();
+                        }
                     }
                 }
-                IconButton {
-                    icon: Icons.audio;
-                    color: white;
-                    clicked => {
-                        Store.player-cycle-audio();
+                Rectangle {
+                    width: 40px;
+                    height: 40px;
+                    border-radius: 20px;
+                    border-width: root.osd-focus == 7 ? 2px : 0px;
+                    border-color: white;
+                    background: root.osd-focus == 7 ? #ffffff28 : transparent;
+                    IconButton {
+                        icon: Icons.audio;
+                        color: white;
+                        clicked => {
+                            Store.player-cycle-audio();
+                        }
                     }
                 }
-                IconButton {
-                    icon: Store.player-muted ? Icons.mute : Icons.volume;
-                    color: white;
-                    clicked => {
-                        Store.player-toggle-mute();
+                Rectangle {
+                    width: 40px;
+                    height: 40px;
+                    border-radius: 20px;
+                    border-width: root.osd-focus == 8 ? 2px : 0px;
+                    border-color: white;
+                    background: root.osd-focus == 8 ? #ffffff28 : transparent;
+                    IconButton {
+                        icon: Store.player-muted ? Icons.mute : Icons.volume;
+                        color: white;
+                        clicked => {
+                            Store.player-toggle-mute();
+                        }
                     }
                 }
                 Slider {
