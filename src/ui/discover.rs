@@ -35,7 +35,7 @@ pub struct DiscoverCache {
     stremio_page_loading: bool,
 }
 
-const HERO_ROTATE_INTERVAL: std::time::Duration = std::time::Duration::from_secs(120);
+const HERO_ROTATE_INTERVAL: std::time::Duration = std::time::Duration::from_secs(45);
 
 pub fn shelves_model(shelves: &[ShelfData]) -> ModelRc<Shelf> {
     let rows: Vec<Shelf> = shelves
@@ -532,7 +532,6 @@ impl App {
             }
             let next_idx = (cache.hero_index as isize + delta).rem_euclid(len as isize) as usize;
             cache.hero_index = next_idx;
-            cache.hero_rotated_at = Some(std::time::Instant::now());
             cache.stremio_heroes[next_idx].clone()
         };
         self.apply_stremio_hero(&next);
@@ -541,11 +540,10 @@ impl App {
     pub fn hero_select(&self, index: usize) {
         let next = {
             let mut cache = self.discover.borrow_mut();
-            if index >= cache.stremio_heroes.len() {
+            if index >= cache.stremio_heroes.len() || index == cache.hero_index {
                 return;
             }
             cache.hero_index = index;
-            cache.hero_rotated_at = Some(std::time::Instant::now());
             cache.stremio_heroes[index].clone()
         };
         self.apply_stremio_hero(&next);

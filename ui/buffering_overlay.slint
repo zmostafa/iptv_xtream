@@ -58,22 +58,11 @@ export component BufferingOverlay inherits Rectangle {
             easing: ease-in-out;
         }
     }
-    // Vignette, so the centre stands out.
+    // Vignette, so the centre stands out without a visible box behind the logo/loader.
     Rectangle {
         background: root.android-ui
             ? @radial-gradient(circle, #00000000 0%, #00000018 45%, #00000088 100%)
             : @radial-gradient(circle, #00000000 0%, #00000000 35%, #000000b8 100%);
-    }
-
-    // Soft glow behind the title or logo, strongest at the peak of the breath.
-    Rectangle {
-        property <float> breath: (1 - cos(animation-tick() / 5s * 360deg)) / 2;
-        x: (parent.width - self.width) / 2;
-        y: (parent.height - self.height) / 2 - 20px;
-        width: min(parent.width * 0.7, 640px);
-        height: min(parent.height * 0.5, 320px);
-        background: @radial-gradient(circle, Colors.white.with-alpha(0.22 * self.breath) 0%, Colors.white.with-alpha(0) 70%);
-        visible: root.opacity > 0.001;
     }
 
     // Stremio / iOS-style overlay: full-screen high-res cover behind breathing logo/title,

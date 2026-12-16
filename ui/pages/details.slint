@@ -980,6 +980,11 @@ export component SourcesSheet inherits Rectangle {
                     stream-scope := FocusScope {
                         enabled: stream.playable;
                         focus-on-click: false;
+                        init => {
+                            if i == 0 && stream.playable && Store.android-ui {
+                                self.focus();
+                            }
+                        }
                         key-pressed(event) => {
                             if event.text == Key.Return || event.text == Key.Space {
                                 Store.play-source(i);
