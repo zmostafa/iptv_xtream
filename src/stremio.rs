@@ -317,10 +317,15 @@ pub struct Stream {
 }
 
 impl Stream {
-    /// A direct link the player can open (debrid-resolved or plain HTTP).
+    /// A direct HTTP(S) link the player can safely open (debrid-resolved or plain HTTP).
+    /// Any P2P/torrent stream (`infoHash`, `magnet:`, `.torrent`, loopback torrent daemon, or
+    /// non-HTTP(S) scheme) is hard-blocked.
     pub fn playable_url(&self) -> Option<&str> {
+        if !self.info_hash.trim().is_empty() {
+            return None;
+        }
         let url = self.url.trim();
-        (url.starts_with("http://") || url.starts_with("https://")).then_some(url)
+        crate::player::is_safe_http_url(url).then_some(url)
     }
 
     /// Custom HTTP request headers required by the stream (`behaviorHints.proxyHeaders.request`).
@@ -524,5 +529,14 @@ mod tests {
         assert_eq!(stream.playable_url(), Some("https://x/y.mkv"));
         let torrent: Stream = serde_json::from_str(r#"{"name":"Torrentio","infoHash":"abc"}"#).unwrap();
         assert_eq!(torrent.playable_url(), None);
+        // Even if both infoHash and url are present, or url points to local Stremio daemon, block it.
+        let mixed: Stream = serde_json::from_str(
+            r#"{"name":"Mixed","infoHash":"abc","url":"https://example.com/video.mkv"}"#,
+        )
+        .unwrap();
+        assert_eq!(mixed.playable_url(), None);
+        let local_p2p: Stream =
+            serde_json::from_str(r#"{"name":"Local","url":"http://127.0.0.1:11470/abc/0"}"#).unwrap();
+        assert_eq!(local_p2p.playable_url(), None);
     }
 }

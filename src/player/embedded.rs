@@ -113,10 +113,11 @@ impl EmbeddedPlayer {
             let _ = init.set_option("demuxer-max-back-bytes", "50MiB");
             let _ = init.set_option("demuxer-readahead-secs", "20");
             init.set_option("network-timeout", "45")?;
-            let _ = init.set_option(
-                "stream-lavf-o",
-                "reconnect=1,reconnect_streamed=1,reconnect_on_network_error=1,reconnect_delay_max=5",
+            let lavf_opts = format!(
+                "reconnect=1,reconnect_streamed=1,reconnect_on_network_error=1,reconnect_delay_max=5,protocol_whitelist={}",
+                super::FFMPEG_PROTOCOL_WHITELIST
             );
+            let _ = init.set_option("stream-lavf-o", lavf_opts.as_str());
             init.set_option("input-default-bindings", "no")?;
             init.set_option("audio-client-name", "xtream")?;
             Ok(())
@@ -242,6 +243,11 @@ impl EmbeddedPlayer {
     pub fn play(&self, request: &PlayRequest) {
         self.live.store(request.live, Ordering::Relaxed);
         *self.last_error.lock().unwrap() = None;
+        if request.items.iter().any(|item| !super::is_safe_playback_target(&item.url)) {
+            log::warn!("[PLAYER] Blocked unsafe or P2P/torrent playback URL");
+            *self.last_error.lock().unwrap() = Some("Blocked unsafe or P2P/torrent stream URL.".into());
+            return;
+        }
         // Both options outlive the file they were set for, so every play sets them afresh.
         let _ = self.mpv.command("change-list", &["external-files", "clr", ""]);
         let _ = self.mpv.command("change-list", &["http-header-fields", "clr", ""]);

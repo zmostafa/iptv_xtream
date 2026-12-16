@@ -1210,7 +1210,9 @@ impl App {
                 if pending.get() == 0 {
                     store.set_sources_loading(false);
                     if rows_model.row_count() == 0 {
-                        store.set_sources_note("No sources found for this title.".into());
+                        store.set_sources_note(
+                            "No direct HTTP/debrid sources found (P2P/torrent streams are blocked).".into(),
+                        );
                     }
                 }
             });
@@ -1220,26 +1222,21 @@ impl App {
     fn add_streams(&self, rows: &VecModel<StreamRow>, addon: &str, title: &str, streams: Vec<Stream>) {
         let mut entries = self.sources.borrow_mut();
         for stream in streams {
-            let playable = stream.playable_url().map(str::to_owned);
-            let details = if playable.is_none() && !stream.info_hash.is_empty() {
-                format!("{}\nTorrent only: configure a debrid service in this addon to stream it.", stream.details())
-            } else {
-                stream.details()
+            // Hard-drop any torrent/P2P/unplayable stream so it can never be selected or leaked.
+            let Some(url) = stream.playable_url().map(str::to_owned) else {
+                continue;
             };
+            let details = stream.details();
             rows.push(StreamRow {
                 source: addon.into(),
                 label: if stream.label().is_empty() { addon.to_string() } else { stream.label() }.into(),
                 details: details.trim().to_string().into(),
-                playable: playable.is_some(),
+                playable: true,
             });
-            let headers = stream.request_headers();
-            entries.push(match playable {
-                Some(url) => SourceEntry::Url {
-                    title: title.to_string(),
-                    url,
-                    headers,
-                },
-                None => SourceEntry::Unplayable,
+            entries.push(SourceEntry::Url {
+                title: title.to_string(),
+                url,
+                headers: stream.request_headers(),
             });
         }
     }

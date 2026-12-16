@@ -261,6 +261,10 @@ impl Player {
     }
 
     pub fn play(&self, ui: &AppWindow, request: PlayRequest, prefer_external: bool) -> Result<Started, String> {
+        if request.items.iter().any(|item| !crate::player::is_safe_playback_target(&item.url)) {
+            log::warn!("[PLAYER] Blocked unsafe or P2P/torrent playback URL");
+            return Err("Blocked unsafe or P2P/torrent stream URL.".into());
+        }
         #[cfg(target_os = "ios")]
         {
             let _ = (ui, prefer_external);

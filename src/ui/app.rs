@@ -815,6 +815,13 @@ pub fn episode_title(series_name: &str, episode: &Episode) -> String {
 
 /// Opens a link or folder with the platform's default handler.
 pub fn open_external(target: &str) {
+    // Never hand magnet/torrent/P2P/loopback URLs to the OS or another installed app.
+    if target.contains("://") || target.to_ascii_lowercase().starts_with("magnet:") {
+        if !crate::player::is_safe_http_url(target) {
+            log::warn!("[SECURITY] Blocked external URL: non-HTTP(S) or P2P target");
+            return;
+        }
+    }
     #[cfg(target_os = "ios")]
     {
         // Folders can't be opened on iOS; links go to Safari or the app that handles them.

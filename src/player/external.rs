@@ -21,6 +21,11 @@ impl ExternalPlayer {
     pub fn play(&mut self, request: &PlayRequest) -> Result<(), String> {
         self.stop();
 
+        if request.items.iter().any(|item| !super::is_safe_playback_target(&item.url)) {
+            log::warn!("[PLAYER] Blocked unsafe or P2P/torrent playback URL in external player");
+            return Err("Blocked unsafe or P2P/torrent stream URL.".into());
+        }
+
         let playlist_path = self.cache_dir.join("playlist.m3u");
         let mut playlist = std::fs::File::create(&playlist_path).map_err(|e| e.to_string())?;
         for item in &request.items {
@@ -33,6 +38,8 @@ impl ExternalPlayer {
             .arg(format!("--title={}", request.title))
             .arg("--force-window=yes")
             .arg("--no-terminal")
+            .arg("--no-ytdl")
+            .arg(format!("--stream-lavf-o=protocol_whitelist={}", super::FFMPEG_PROTOCOL_WHITELIST))
             .arg("--resume-playback")
             .arg("--save-position-on-quit")
             .arg(format!(

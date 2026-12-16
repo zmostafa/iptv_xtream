@@ -45,6 +45,84 @@ pub struct PlayRequest {
 /// Most channels shown at once in multi-view.
 pub const MULTIVIEW_MAX: usize = 4;
 
+/// Strict FFmpeg/libavformat protocol allowlist: only direct HTTP(S)/HLS and local offline files.
+/// Blocks UDP, RTP, RTMP, FTP, magnet, BitTorrent, and any P2P/exotic transport even inside
+/// remote M3U8 playlists or HTTP redirects.
+pub const FFMPEG_PROTOCOL_WHITELIST: &str = "file,http,https,tcp,tls,crypto,data,hls,applehttp,subfile";
+
+/// Returns `true` only for direct public/LAN `http://` or `https://` URLs with no P2P/torrent
+/// scheme, no `.torrent` payload, and no loopback host (which could trigger a local torrent
+/// streaming daemon such as Stremio's `127.0.0.1:11470` or TorrServer).
+pub fn is_safe_http_url(url: &str) -> bool {
+    let trimmed = url.trim();
+    let rest = if let Some(r) = trimmed.strip_prefix("https://").or_else(|| trimmed.strip_prefix("HTTPS://")) {
+        r
+    } else if let Some(r) = trimmed.strip_prefix("http://").or_else(|| trimmed.strip_prefix("HTTP://")) {
+        r
+    } else {
+        // Case-insensitive fallback for mixed-case schemes like "Https://".
+        let Some((scheme, r)) = trimmed.split_once("://") else {
+            return false;
+        };
+        if !scheme.eq_ignore_ascii_case("http") && !scheme.eq_ignore_ascii_case("https") {
+            return false;
+        }
+        r
+    };
+
+    let authority = rest.split(['/', '?', '#']).next().unwrap_or("");
+    if authority.is_empty() {
+        return false;
+    }
+    let host_port = authority.rsplit('@').next().unwrap_or(authority);
+    let host = if let Some(ipv6) = host_port.strip_prefix('[') {
+        ipv6.split(']').next().unwrap_or("")
+    } else {
+        host_port.split(':').next().unwrap_or("")
+    }
+    .to_ascii_lowercase();
+
+    if host.is_empty()
+        || host == "localhost"
+        || host.ends_with(".localhost")
+        || host == "0.0.0.0"
+        || host == "::1"
+        || host == "::"
+        || host.starts_with("127.")
+    {
+        return false;
+    }
+
+    let lower = trimmed.to_ascii_lowercase();
+    if lower.contains("magnet:") || lower.contains("xt=urn:btih") || lower.contains("xt=urn:btmh") {
+        return false;
+    }
+
+    let path = rest.split(['?', '#']).next().unwrap_or("").to_ascii_lowercase();
+    if path.ends_with(".torrent") {
+        return false;
+    }
+
+    true
+}
+
+/// Returns `true` for safe HTTP(S) stream URLs or local downloaded media file paths (never P2P,
+/// magnet, `.torrent`, or loopback torrent proxies).
+pub fn is_safe_playback_target(target: &str) -> bool {
+    let trimmed = target.trim();
+    if trimmed.is_empty() {
+        return false;
+    }
+    if is_safe_http_url(trimmed) {
+        return true;
+    }
+    // Local offline download: must be an absolute filesystem path, never a URI scheme or `.torrent`.
+    !trimmed.contains("://")
+        && !trimmed.to_ascii_lowercase().starts_with("magnet:")
+        && !trimmed.to_ascii_lowercase().ends_with(".torrent")
+        && std::path::Path::new(trimmed).is_absolute()
+}
+
 /// The mpv filter graph that tiles `tiles` videos (the file plus external files) into one
 /// picture, with the sound of tile `audio`. Two tiles sit side by side, three or four in a 2×2
 /// grid. Each step is its own labelled chain: mpv's option parser doesn't accept commas here.
@@ -216,5 +294,33 @@ mod tests {
         let four = multiview_graph(9, 7);
         assert!(four.contains("inputs=4:layout=0_0|960_0|0_540|960_540"));
         assert!(four.ends_with("[aid4]anull[ao]"));
+    }
+
+    #[test]
+    fn blocks_p2p_and_torrent_urls() {
+        // Safe direct HTTP(S) streams (including debrid resolvers whose domain mentions torrentio)
+        assert!(is_safe_http_url("https://torrentio.strem.fun/resolve/realdebrid/KEY/abc/0/movie.mkv"));
+        assert!(is_safe_http_url("http://provider.example:8080/live/u/p/123.ts"));
+        assert!(is_safe_http_url("https://cdn.example.com/stream.m3u8?token=xyz"));
+
+        // Blocked P2P / torrent / non-HTTP(S) / local torrent daemon URLs
+        assert!(!is_safe_http_url("magnet:?xt=urn:btih:0123456789abcdef"));
+        assert!(!is_safe_http_url("bittorrent://example.com/file"));
+        assert!(!is_safe_http_url("acestream://1234567890"));
+        assert!(!is_safe_http_url("udp://tracker.opentrackr.org:1337/announce"));
+        assert!(!is_safe_http_url("ws://tracker.example.com"));
+        assert!(!is_safe_http_url("https://example.com/movie.torrent"));
+        assert!(!is_safe_http_url("https://example.com/movie.torrent?dl=1"));
+        assert!(!is_safe_http_url("https://example.com/play?xt=urn:btih:deadbeef"));
+        assert!(!is_safe_http_url("http://127.0.0.1:11470/abcdef/0"));
+        assert!(!is_safe_http_url("http://localhost:8090/stream/movie.mkv"));
+        assert!(!is_safe_http_url("http://[::1]:11470/abcdef/0"));
+        assert!(!is_safe_http_url("http://0.0.0.0:11470/abcdef/0"));
+
+        // Playback targets allow local offline downloads, but still block .torrent and magnet
+        assert!(is_safe_playback_target("/data/user/0/com.ziadmostafa.xtream/files/movie.mkv"));
+        assert!(!is_safe_playback_target("/tmp/movie.torrent"));
+        assert!(!is_safe_playback_target("magnet:?xt=urn:btih:0123456789abcdef"));
+        assert!(!is_safe_playback_target("http://127.0.0.1:11470/abcdef/0"));
     }
 }
