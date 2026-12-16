@@ -214,6 +214,7 @@ impl App {
                 if matches!(*app.route.borrow(), Route::Player) {
                     app.player.poll(&app.ui(), &app.db);
                 } else {
+                    app.maybe_rotate_discover_hero();
                     // On Android TV, async plugin/shelf refreshes can destroy the currently focused
                     // card, leaving WindowInner.focus_item as None (which drops all D-pad events).
                     // Automatically restore focus to a live focusable widget.

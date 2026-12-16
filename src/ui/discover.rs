@@ -25,13 +25,17 @@ pub struct DiscoverCache {
     version: u64,
     loading: bool,
     hero: Option<SeriesInfo>,
-    stremio_hero: Option<MetaPreview>,
+    stremio_heroes: Vec<MetaPreview>,
+    hero_index: usize,
+    hero_rotated_at: Option<std::time::Instant>,
     shelves: Vec<ShelfData>,
     stremio: Option<Vec<ShelfData>>,
     stremio_loading: bool,
     stremio_page: Option<Vec<ShelfData>>,
     stremio_page_loading: bool,
 }
+
+const HERO_ROTATE_INTERVAL: std::time::Duration = std::time::Duration::from_secs(120);
 
 pub fn shelves_model(shelves: &[ShelfData]) -> ModelRc<Shelf> {
     let rows: Vec<Shelf> = shelves
@@ -238,7 +242,7 @@ impl App {
             shelves.extend(stremio.iter().cloned());
         }
         let hero = cache.hero.clone();
-        let stremio_hero = cache.stremio_hero.clone();
+        let stremio_hero = cache.stremio_heroes.get(cache.hero_index).cloned();
         let empty = cache.version != 0 && shelves.iter().all(|s| s.items.is_empty());
         drop(cache);
 
@@ -247,60 +251,7 @@ impl App {
         store.set_discover_shelves(shelves_model(&shelves));
         store.set_discover_empty(empty && !self.has_content());
         if let Some(preview) = stremio_hero {
-            let card = CardItem::stremio(&preview);
-            let hero_key = card.key.clone();
-            store.set_hero(super::Card {
-                kind: card.kind,
-                key: card.key.clone(),
-                title: card.title.clone(),
-                subtitle: card.subtitle.clone(),
-                badge: card.badge.clone(),
-                poster: Default::default(),
-                tint: card.tint,
-                watched: false,
-            });
-            store.set_hero_plot(preview.description.clone().into());
-            store.set_hero_backdrop(Default::default());
-            store.set_hero_logo(Default::default());
-            let cover_url = if !preview.background.trim().is_empty() {
-                Some(preview.background.as_str())
-            } else if !preview.poster.trim().is_empty() {
-                Some(preview.poster.as_str())
-            } else {
-                None
-            };
-            if let Some(url) = cover_url {
-                let weak = self.ui.clone();
-                let key_check = hero_key.clone();
-                images::with(url, ImageSize::Backdrop, move |image| {
-                    if let Some(ui) = weak.upgrade() {
-                        let store = ui.global::<Store>();
-                        if store.get_hero().key == key_check {
-                            store.set_hero_backdrop(image);
-                        }
-                    }
-                });
-            }
-            let logo_url = if !preview.logo.trim().is_empty() {
-                Some(preview.logo.clone())
-            } else if preview.id.starts_with("tt") {
-                Some(crate::metadata::metahub_logo(&preview.id))
-            } else {
-                None
-            };
-            if let Some(url) = logo_url {
-                let weak = self.ui.clone();
-                let key_check = hero_key.clone();
-                images::with(&url, ImageSize::Title, move |image| {
-                    if let Some(ui) = weak.upgrade() {
-                        let store = ui.global::<Store>();
-                        if store.get_hero().key == key_check {
-                            store.set_hero_logo(image);
-                        }
-                    }
-                });
-            }
-            store.set_has_hero(true);
+            self.apply_stremio_hero(&preview);
             #[cfg(target_os = "android")]
             if matches!(*self.route.borrow(), super::app::Route::Page(super::Page::Discover)) {
                 let weak = self.ui.clone();
@@ -463,7 +414,33 @@ impl App {
                         .cmp(&has_bg_a)
                         .then_with(|| parse_year(b).cmp(&parse_year(a)))
                 });
-                candidates.into_iter().next()
+                // Interleave movies and series so the Discover hero rotates through both.
+                let mut movies: Vec<MetaPreview> = Vec::new();
+                let mut series: Vec<MetaPreview> = Vec::new();
+                let mut seen = std::collections::HashSet::new();
+                for item in candidates {
+                    if !seen.insert(item.id.clone()) {
+                        continue;
+                    }
+                    if item.kind == "series" {
+                        series.push(item);
+                    } else {
+                        movies.push(item);
+                    }
+                }
+                let mut pool = Vec::with_capacity(20);
+                let (mut mi, mut si) = (0, 0);
+                while pool.len() < 20 && (mi < movies.len() || si < series.len()) {
+                    if mi < movies.len() {
+                        pool.push(movies[mi].clone());
+                        mi += 1;
+                    }
+                    if pool.len() < 20 && si < series.len() {
+                        pool.push(series[si].clone());
+                        si += 1;
+                    }
+                }
+                pool
             };
             {
                 let mut cache = app.discover.borrow_mut();
@@ -471,12 +448,96 @@ impl App {
                 if !shelves.is_empty() {
                     cache.stremio = Some(shelves);
                 }
-                if featured.is_some() {
-                    cache.stremio_hero = featured;
+                if !featured.is_empty() {
+                    cache.stremio_heroes = featured;
+                    cache.hero_index = 0;
+                    cache.hero_rotated_at = Some(std::time::Instant::now());
                 }
             }
             app.render_discover();
         });
+    }
+
+    fn apply_stremio_hero(&self, preview: &MetaPreview) {
+        let ui = self.ui();
+        let store = ui.global::<Store>();
+        let card = CardItem::stremio(preview);
+        let hero_key = card.key.clone();
+        store.set_hero(super::Card {
+            kind: card.kind,
+            key: card.key.clone(),
+            title: card.title.clone(),
+            subtitle: card.subtitle.clone(),
+            badge: card.badge.clone(),
+            poster: Default::default(),
+            tint: card.tint,
+            watched: false,
+        });
+        store.set_hero_plot(preview.description.clone().into());
+        store.set_hero_backdrop(Default::default());
+        store.set_hero_logo(Default::default());
+        let cover_url = if !preview.background.trim().is_empty() {
+            Some(preview.background.as_str())
+        } else if !preview.poster.trim().is_empty() {
+            Some(preview.poster.as_str())
+        } else {
+            None
+        };
+        if let Some(url) = cover_url {
+            let weak = self.ui.clone();
+            let key_check = hero_key.clone();
+            images::with(url, ImageSize::Backdrop, move |image| {
+                if let Some(ui) = weak.upgrade() {
+                    let store = ui.global::<Store>();
+                    if store.get_hero().key == key_check {
+                        store.set_hero_backdrop(image);
+                    }
+                }
+            });
+        }
+        let logo_url = if !preview.logo.trim().is_empty() {
+            Some(preview.logo.clone())
+        } else if preview.id.starts_with("tt") {
+            Some(crate::metadata::metahub_logo(&preview.id))
+        } else {
+            None
+        };
+        if let Some(url) = logo_url {
+            let weak = self.ui.clone();
+            let key_check = hero_key.clone();
+            images::with(&url, ImageSize::Title, move |image| {
+                if let Some(ui) = weak.upgrade() {
+                    let store = ui.global::<Store>();
+                    if store.get_hero().key == key_check {
+                        store.set_hero_logo(image);
+                    }
+                }
+            });
+        }
+        store.set_has_hero(true);
+    }
+
+    /// Rotates the Discover featured hero to a new movie/series recommendation every 2 minutes.
+    pub fn maybe_rotate_discover_hero(&self) {
+        if !matches!(*self.route.borrow(), super::app::Route::Page(super::Page::Discover)) {
+            return;
+        }
+        let next = {
+            let mut cache = self.discover.borrow_mut();
+            if cache.stremio_heroes.len() < 2 {
+                return;
+            }
+            let due = cache
+                .hero_rotated_at
+                .is_none_or(|at| at.elapsed() >= HERO_ROTATE_INTERVAL);
+            if !due {
+                return;
+            }
+            cache.hero_index = (cache.hero_index + 1) % cache.stremio_heroes.len();
+            cache.hero_rotated_at = Some(std::time::Instant::now());
+            cache.stremio_heroes[cache.hero_index].clone()
+        };
+        self.apply_stremio_hero(&next);
     }
 
     /// Loads catalogs in the background and returns one shelf per catalog with items.

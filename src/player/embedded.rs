@@ -71,7 +71,8 @@ impl EmbeddedPlayer {
             let _ = init.set_option("hwdec-codecs", "all");
             let _ = init.set_option("vd-lavc-dr", "yes");
             // GPU shader quality: 16-bit float internal FBO, high-quality scaling, HDR->SDR tone
-            // mapping, dithering and light debanding. Optional so older desktop libmpv builds work.
+            // mapping, dithering and light debanding (desktop only; on Shield 4K mediacodec-copy,
+            // deband adds heavy per-frame shader load).
             let _ = init.set_option("fbo-format", "rgba16f");
             let _ = init.set_option("scale", "spline36");
             let _ = init.set_option("dscale", "mitchell");
@@ -81,19 +82,21 @@ impl EmbeddedPlayer {
             let _ = init.set_option("dither-depth", "auto");
             let _ = init.set_option("tone-mapping", "bt.2390");
             let _ = init.set_option("gamut-mapping-mode", "perceptual");
-            let _ = init.set_option("deband", "yes");
-            let _ = init.set_option("deband-iterations", "1");
-            let _ = init.set_option("deband-threshold", "35");
-            let _ = init.set_option("deband-range", "16");
-            let _ = init.set_option("deband-grain", "0");
+            #[cfg(not(target_os = "android"))]
+            {
+                let _ = init.set_option("deband", "yes");
+                let _ = init.set_option("deband-iterations", "1");
+                let _ = init.set_option("deband-threshold", "35");
+                let _ = init.set_option("deband-range", "16");
+                let _ = init.set_option("deband-grain", "0");
+            }
             #[cfg(target_os = "android")]
             {
                 // GLES 3.0 has no compute shaders; static HDR metadata avoids stalls on Tegra X1.
                 let _ = init.set_option("hdr-compute-peak", "no");
-                // AudioTrack enables HDMI bitstream surround passthrough (AC3/E-AC3/Atmos/DTS/TrueHD)
-                // on Shield TV, with multichannel PCM / AAudio / OpenSLES as fallbacks.
-                let _ = init.set_option("ao", "audiotrack,aaudio,opensles");
-                let _ = init.set_option("audio-spdif", "ac3,eac3,dts,dts-hd,truehd");
+                // AAudio / AudioTrack with multichannel PCM works reliably for E-AC3/Atmos/DTS
+                // across all TVs and AVRs without stalling on unsupported HDMI bitstream formats.
+                let _ = init.set_option("ao", "aaudio,audiotrack,opensles");
                 let _ = init.set_option("audio-channels", "auto-safe");
                 // FFmpeg's mbedtls on Android has no single PEM CA bundle; without this, HTTPS
                 // Stremio/debrid streams fail TLS verification.
@@ -387,18 +390,34 @@ impl EmbeddedPlayer {
         let playlist_count = mpv.get_property("playlist-count").unwrap_or(0);
         let core_idle = mpv.get_property("core-idle").unwrap_or(true);
         let eof = mpv.get_property("eof-reached").unwrap_or(false);
+        let paused_for_cache = mpv.get_property("paused-for-cache").unwrap_or(false);
+        let has_video = mpv.get_property("vo-configured").unwrap_or(false);
+        let time_pos = mpv.get_property("time-pos").unwrap_or(0.0);
+        let buffering = error.is_none() && !eof && (paused_for_cache || (core_idle && !paused));
+        if buffering || !has_video {
+            let cache_secs = mpv.get_property::<f64>("demuxer-cache-duration").unwrap_or(-1.0);
+            let cache_speed = mpv.get_property::<i64>("cache-speed").unwrap_or(0);
+            let ao = mpv.get_property::<String>("current-ao").unwrap_or_default();
+            static LAST_LOG: std::sync::Mutex<Option<std::time::Instant>> = std::sync::Mutex::new(None);
+            let mut guard = LAST_LOG.lock().unwrap();
+            if guard.is_none_or(|t| t.elapsed() >= std::time::Duration::from_secs(3)) {
+                *guard = Some(std::time::Instant::now());
+                log::info!(
+                    "[PLAYER] State: pos={time_pos:.1}s pfc={paused_for_cache} idle={core_idle} vo={has_video} cache={cache_secs:.1}s speed={}KB/s ao={ao}",
+                    cache_speed / 1024
+                );
+            }
+        }
         PlaybackStatus {
-            position: mpv.get_property("time-pos").unwrap_or(0.0),
+            position: time_pos,
             duration: mpv.get_property("duration").unwrap_or(0.0),
             paused,
-            buffering: error.is_none()
-                && !eof
-                && (mpv.get_property("paused-for-cache").unwrap_or(false) || (core_idle && !paused)),
+            buffering,
             volume: mpv.get_property("volume").unwrap_or(100.0),
             muted: mpv.get_property("mute").unwrap_or(false),
             playlist_pos,
             playlist_count,
-            has_video: mpv.get_property("vo-configured").unwrap_or(false),
+            has_video,
             finished: eof && playlist_pos + 1 >= playlist_count,
             error,
         }
