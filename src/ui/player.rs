@@ -492,6 +492,24 @@ impl Player {
         }
     }
 
+    pub fn tracks(&self, kind: &str) -> Vec<(i64, String, bool)> {
+        #[cfg(feature = "embedded-player")]
+        if let Some(embedded) = &self.embedded {
+            if embedded.active.get() {
+                return embedded.player.tracks(kind);
+            }
+        }
+        let _ = kind;
+        Vec::new()
+    }
+
+    pub fn select_track(&self, kind: &str, id: i64) {
+        #[cfg(feature = "embedded-player")]
+        self.with_embedded(|p| p.select_track(kind, id));
+        #[cfg(not(feature = "embedded-player"))]
+        let _ = (kind, id);
+    }
+
     controls! {
         toggle_pause(),
         seek_to(seconds: f64),

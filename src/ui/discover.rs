@@ -532,6 +532,7 @@ impl App {
             }
             let next_idx = (cache.hero_index as isize + delta).rem_euclid(len as isize) as usize;
             cache.hero_index = next_idx;
+            cache.hero_rotated_at = Some(std::time::Instant::now());
             cache.stremio_heroes[next_idx].clone()
         };
         self.apply_stremio_hero(&next);
@@ -540,7 +541,11 @@ impl App {
     pub fn hero_select(&self, index: usize) {
         let next = {
             let mut cache = self.discover.borrow_mut();
-            if index >= cache.stremio_heroes.len() || index == cache.hero_index {
+            if index >= cache.stremio_heroes.len() {
+                return;
+            }
+            cache.hero_rotated_at = Some(std::time::Instant::now());
+            if index == cache.hero_index {
                 return;
             }
             cache.hero_index = index;

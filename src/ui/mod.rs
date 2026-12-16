@@ -157,5 +157,33 @@ fn wire(app: &Rc<App>, ui: &AppWindow) {
     on!(on_player_previous, |app| app.player.previous());
     on!(on_player_cycle_audio, |app| app.player.cycle_audio());
     on!(on_player_cycle_subtitles, |app| app.player.cycle_subtitles());
+    on!(on_player_open_tracks, |app, kind| {
+        let kind_str = kind.to_string();
+        let tracks = app.player.tracks(&kind_str);
+        let rows: Vec<TrackOption> = tracks
+            .into_iter()
+            .map(|(id, label, active)| TrackOption {
+                id: id as i32,
+                label: label.into(),
+                active,
+            })
+            .collect();
+        let ui = app.ui();
+        let store = ui.global::<Store>();
+        store.set_player_tracks(slint::ModelRc::new(slint::VecModel::from(rows)));
+        store.set_player_tracks_kind(kind);
+    });
+    on!(on_player_select_track, |app, id| {
+        let ui = app.ui();
+        let store = ui.global::<Store>();
+        let kind = store.get_player_tracks_kind().to_string();
+        if !kind.is_empty() {
+            app.player.select_track(&kind, id as i64);
+        }
+        store.set_player_tracks_kind("".into());
+    });
+    on!(on_player_close_tracks, |app| {
+        app.ui().global::<Store>().set_player_tracks_kind("".into());
+    });
     on!(on_player_toggle_fullscreen, |app| app.toggle_fullscreen());
 }

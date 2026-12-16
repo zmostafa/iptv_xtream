@@ -10,6 +10,8 @@ export component PlayerPage inherits Rectangle {
     property <bool> seeking;
     // Active button index in the TV OSD bar (-1 = quick-seek mode, 0..8 = Back, Prev, -10s, Play/Pause, +30s, Next, Subtitles, Audio, Mute).
     property <int> osd-focus: -1;
+    // Focused row index when the Subtitles or Audio track picker is open.
+    property <int> track-focus: 0;
 
     function poke() {
         root.controls-visible = true;
@@ -73,9 +75,11 @@ export component PlayerPage inherits Rectangle {
         } else if (root.osd-focus == 5) {
             Store.player-next();
         } else if (root.osd-focus == 6) {
-            Store.player-cycle-subtitles();
+            root.track-focus = 0;
+            Store.player-open-tracks("sub");
         } else if (root.osd-focus == 7) {
-            Store.player-cycle-audio();
+            root.track-focus = 0;
+            Store.player-open-tracks("audio");
         } else if (root.osd-focus == 8) {
             Store.player-toggle-mute();
         }
@@ -85,7 +89,7 @@ export component PlayerPage inherits Rectangle {
         interval: Store.android-ui ? 5s : 3s;
         running: false;
         triggered => {
-            if (!Store.player-paused && !root.seeking && !controls-touch.has-hover) {
+            if (!Store.player-paused && !root.seeking && !controls-touch.has-hover && Store.player-tracks-kind == "") {
                 root.controls-visible = false;
                 root.osd-focus = -1;
             }
@@ -200,6 +204,34 @@ export component PlayerPage inherits Rectangle {
         key-pressed(event) => {
             let was-visible = root.controls-visible;
             root.poke();
+            // When the Subtitles or Audio track picker is open, D-pad navigates the track list.
+            if (Store.player-tracks-kind != "") {
+                if (event.text == Key.UpArrow) {
+                    if (root.track-focus > 0) {
+                        root.track-focus -= 1;
+                    }
+                    return accept;
+                }
+                if (event.text == Key.DownArrow) {
+                    if (root.track-focus + 1 < Store.player-tracks.length) {
+                        root.track-focus += 1;
+                    }
+                    return accept;
+                }
+                if (event.text == " " || event.text == Key.Return) {
+                    if (root.track-focus >= 0 && root.track-focus < Store.player-tracks.length) {
+                        Store.player-select-track(Store.player-tracks[root.track-focus].id);
+                    } else {
+                        Store.player-close-tracks();
+                    }
+                    return accept;
+                }
+                if (event.text == Key.Escape || event.text == Key.LeftArrow) {
+                    Store.player-close-tracks();
+                    return accept;
+                }
+                return accept;
+            }
             // Space, or Select on a TV remote.
             if (event.text == " " || event.text == Key.Return) {
                 if (Store.android-ui) {
@@ -537,7 +569,8 @@ export component PlayerPage inherits Rectangle {
                         icon: Icons.subtitles;
                         color: white;
                         clicked => {
-                            Store.player-cycle-subtitles();
+                            root.track-focus = 0;
+                            Store.player-open-tracks("sub");
                         }
                     }
                 }
@@ -552,7 +585,8 @@ export component PlayerPage inherits Rectangle {
                         icon: Icons.audio;
                         color: white;
                         clicked => {
-                            Store.player-cycle-audio();
+                            root.track-focus = 0;
+                            Store.player-open-tracks("audio");
                         }
                     }
                 }
@@ -586,6 +620,85 @@ export component PlayerPage inherits Rectangle {
                     color: white;
                     clicked => {
                         Store.player-toggle-fullscreen();
+                    }
+                }
+            }
+        }
+    }
+
+    // Visual Subtitles / Audio track picker overlay (D-pad Up/Down/Select/Back + touch/click).
+    if Store.player-tracks-kind != "": Rectangle {
+        x: parent.width - self.width - 36px;
+        y: 72px;
+        width: min(parent.width * 0.42, 420px);
+        height: min(parent.height - 190px, max(120px, Store.player-tracks.length * 46px + 68px));
+        border-radius: 14px;
+        background: #0d101ae8;
+        border-width: 1px;
+        border-color: #ffffff28;
+        VerticalLayout {
+            padding: 16px;
+            spacing: 10px;
+            HorizontalLayout {
+                alignment: space-between;
+                Text {
+                    text: Store.player-tracks-kind == "audio" ? "Audio Tracks" : "Subtitles";
+                    color: white;
+                    font-size: 16px;
+                    font-weight: 700;
+                    vertical-alignment: center;
+                }
+                IconButton {
+                    icon: Icons.close;
+                    color: #ffffffa0;
+                    clicked => {
+                        Store.player-close-tracks();
+                    }
+                }
+            }
+            if Store.player-tracks.length == 0: Text {
+                text: "No tracks available";
+                color: #ffffff80;
+                font-size: 14px;
+            }
+            if Store.player-tracks.length > 0: Flickable {
+                viewport-height: Store.player-tracks.length * 46px;
+                viewport-y: min(0px, max(-(Store.player-tracks.length * 46px - self.height), -(root.track-focus * 46px - self.height / 2 + 23px)));
+                for track[i] in Store.player-tracks: Rectangle {
+                    y: i * 46px;
+                    width: parent.width;
+                    height: 40px;
+                    border-radius: 9px;
+                    background: root.track-focus == i ? #ffffff26 : (track.active ? #7c3aed38 : #ffffff0c);
+                    border-width: root.track-focus == i ? 2px : (track.active ? 1px : 0px);
+                    border-color: root.track-focus == i ? white : Theme.accent;
+                    HorizontalLayout {
+                        padding-left: 14px;
+                        padding-right: 14px;
+                        spacing: 10px;
+                        Text {
+                            text: track.label;
+                            color: white;
+                            font-size: 14px;
+                            font-weight: track.active ? 700 : 500;
+                            vertical-alignment: center;
+                            overflow: elide;
+                        }
+                        if track.active: Text {
+                            text: "✓";
+                            color: Theme.accent;
+                            font-size: 15px;
+                            font-weight: 800;
+                            vertical-alignment: center;
+                            horizontal-alignment: right;
+                            width: 20px;
+                        }
+                    }
+                    TouchArea {
+                        mouse-cursor: pointer;
+                        clicked => {
+                            Store.player-select-track(track.id);
+                        }
                     }
                 }
             }

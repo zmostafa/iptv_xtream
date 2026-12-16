@@ -315,6 +315,7 @@ component AioHero inherits Rectangle {
                 key-pressed(event) => {
                     if event.text == Key.Return || event.text == Key.Space {
                         Store.hero-select(i);
+                        Store.open-card(Store.hero);
                         return accept;
                     }
                     return reject;

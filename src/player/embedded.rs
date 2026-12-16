@@ -398,6 +398,74 @@ impl EmbeddedPlayer {
         let _ = self.mpv.command("cycle", &["sid"]);
     }
 
+    /// Lists available `"audio"` or `"sub"` tracks from mpv's `track-list` (with an `"Off"` entry
+    /// at id `0` for subtitles).
+    pub fn tracks(&self, kind: &str) -> Vec<(i64, String, bool)> {
+        let count = self.mpv.get_property::<i64>("track-list/count").unwrap_or(0).max(0);
+        let mut out = Vec::new();
+        let mut any_selected = false;
+        for i in 0..count {
+            let Ok(ty) = self.mpv.get_property::<String>(&format!("track-list/{i}/type")) else {
+                continue;
+            };
+            if ty != kind {
+                continue;
+            }
+            let id = self.mpv.get_property::<i64>(&format!("track-list/{i}/id")).unwrap_or(0);
+            if id <= 0 {
+                continue;
+            }
+            let title = self
+                .mpv
+                .get_property::<String>(&format!("track-list/{i}/title"))
+                .unwrap_or_default();
+            let lang = self
+                .mpv
+                .get_property::<String>(&format!("track-list/{i}/lang"))
+                .unwrap_or_default();
+            let codec = self
+                .mpv
+                .get_property::<String>(&format!("track-list/{i}/codec"))
+                .unwrap_or_default();
+            let selected = self
+                .mpv
+                .get_property::<bool>(&format!("track-list/{i}/selected"))
+                .unwrap_or(false);
+            if selected {
+                any_selected = true;
+            }
+            let mut parts = Vec::new();
+            if !title.trim().is_empty() {
+                parts.push(title.trim().to_string());
+            }
+            if !lang.trim().is_empty() && !parts.iter().any(|p| p.eq_ignore_ascii_case(lang.trim())) {
+                parts.push(lang.trim().to_uppercase());
+            }
+            if !codec.trim().is_empty() {
+                parts.push(codec.trim().to_uppercase());
+            }
+            let label = if parts.is_empty() {
+                format!("Track {id}")
+            } else {
+                parts.join(" · ")
+            };
+            out.push((id, label, selected));
+        }
+        if kind == "sub" {
+            out.insert(0, (0, "Off".to_string(), !any_selected));
+        }
+        out
+    }
+
+    pub fn select_track(&self, kind: &str, id: i64) {
+        let prop = if kind == "audio" { "aid" } else { "sid" };
+        if id <= 0 {
+            let _ = self.mpv.set_property(prop, "no");
+        } else {
+            let _ = self.mpv.set_property(prop, id);
+        }
+    }
+
     pub fn status(&self) -> PlaybackStatus {
         let mpv = &self.mpv;
         while let Some(ev) = mpv.wait_event(0.0) {

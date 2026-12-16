@@ -1,4 +1,4 @@
-import { Page, Card, CardRow, Shelf, CategoryItem, Details, EpisodeRow, StreamRow, DownloadRow, AddonRow, InfoRow, ProfileRow, GuideRow, AccentChoice } from "types.slint";
+import { Page, Card, CardRow, Shelf, CategoryItem, Details, EpisodeRow, StreamRow, DownloadRow, AddonRow, InfoRow, ProfileRow, GuideRow, AccentChoice, TrackOption } from "types.slint";
 
 // Everything the Rust side reads and writes. Pages only talk to this global.
 export global Store {
@@ -264,5 +264,10 @@ export global Store {
     callback player-previous();
     callback player-cycle-audio();
     callback player-cycle-subtitles();
+    in property <string> player-tracks-kind;
+    in property <[TrackOption]> player-tracks;
+    callback player-open-tracks(string);
+    callback player-select-track(int);
+    callback player-close-tracks();
     callback player-toggle-fullscreen();
 }
