@@ -123,6 +123,16 @@ impl EmbeddedPlayer {
             let _ = init.set_option("stream-lavf-o", lavf_opts.as_str());
             init.set_option("input-default-bindings", "no")?;
             init.set_option("audio-client-name", "xtream")?;
+            // Cinema-grade subtitle styling for libmpv/libass (Desktop + Android gpu-next fallback).
+            let _ = init.set_option("sub-font", "Inter");
+            let _ = init.set_option("sub-font-size", 44i64);
+            let _ = init.set_option("sub-bold", "yes");
+            let _ = init.set_option("sub-color", "#F2F2F2");
+            let _ = init.set_option("sub-border-size", 2.2f64);
+            let _ = init.set_option("sub-border-color", "#D8000000");
+            let _ = init.set_option("sub-shadow-offset", 1.5f64);
+            let _ = init.set_option("sub-shadow-color", "#90000000");
+            let _ = init.set_option("sub-margin-y", 36i64);
             Ok(())
         })
         .map_err(|e| format!("Failed to start libmpv: {e}"))?;

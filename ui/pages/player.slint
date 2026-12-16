@@ -3,6 +3,7 @@ import { Theme, Icons } from "../theme.slint";
 import { Store } from "../store.slint";
 import { IconButton, Icon } from "../widgets.slint";
 import { BufferingOverlay } from "../buffering_overlay.slint";
+import "../../assets/Inter.ttf";
 
 export component PlayerPage inherits Rectangle {
     background: Store.android-ui ? transparent : black;
@@ -197,22 +198,92 @@ export component PlayerPage inherits Rectangle {
         wrap: word-wrap;
     }
 
-    // Crisp subtitle caption rendered over the native HDR SurfaceView when mediacodec_embed is active.
+    // Cinema-grade subtitle caption rendered over the native HDR SurfaceView when mediacodec_embed is active:
+    // Inter SemiBold, HDR-comfortable warm white (#f2f2f2), crisp dark outline + soft drop shadow, no opaque box.
     if Store.player-sub-text != "" && Store.player-error == "": Rectangle {
         x: (parent.width - self.width) / 2;
-        y: (root.controls-visible ? parent.height - 134px : parent.height - 44px) - self.height;
-        width: min(parent.width - 120px, sub-label.preferred-width + 32px);
-        height: sub-label.preferred-height + 16px;
-        border-radius: 8px;
-        background: #000000b8;
-        sub-label := Text {
-            x: 16px;
-            y: 8px;
-            width: parent.width - 32px;
+        y: (root.controls-visible ? parent.height - 134px : parent.height - 40px) - self.height;
+        width: parent.width - 140px;
+        height: sub-main.preferred-height + 8px;
+        background: transparent;
+        // Soft drop shadow
+        Text {
+            x: 0px;
+            y: 3px;
+            width: parent.width;
             text: Store.player-sub-text;
-            color: #ffffff;
-            font-size: 26px;
+            color: #00000090;
+            font-family: "Inter";
+            font-size: 22px;
             font-weight: 600;
+            letter-spacing: 0.25px;
+            horizontal-alignment: center;
+            wrap: word-wrap;
+        }
+        // 4-way crisp dark outline
+        Text {
+            x: -1.5px;
+            y: 0px;
+            width: parent.width;
+            text: Store.player-sub-text;
+            color: #000000d8;
+            font-family: "Inter";
+            font-size: 22px;
+            font-weight: 600;
+            letter-spacing: 0.25px;
+            horizontal-alignment: center;
+            wrap: word-wrap;
+        }
+        Text {
+            x: 1.5px;
+            y: 0px;
+            width: parent.width;
+            text: Store.player-sub-text;
+            color: #000000d8;
+            font-family: "Inter";
+            font-size: 22px;
+            font-weight: 600;
+            letter-spacing: 0.25px;
+            horizontal-alignment: center;
+            wrap: word-wrap;
+        }
+        Text {
+            x: 0px;
+            y: -1.5px;
+            width: parent.width;
+            text: Store.player-sub-text;
+            color: #000000d8;
+            font-family: "Inter";
+            font-size: 22px;
+            font-weight: 600;
+            letter-spacing: 0.25px;
+            horizontal-alignment: center;
+            wrap: word-wrap;
+        }
+        Text {
+            x: 0px;
+            y: 1.5px;
+            width: parent.width;
+            text: Store.player-sub-text;
+            color: #000000d8;
+            font-family: "Inter";
+            font-size: 22px;
+            font-weight: 600;
+            letter-spacing: 0.25px;
+            horizontal-alignment: center;
+            wrap: word-wrap;
+        }
+        // Main HDR-friendly warm off-white text
+        sub-main := Text {
+            x: 0px;
+            y: 0px;
+            width: parent.width;
+            text: Store.player-sub-text;
+            color: #f2f2f2;
+            font-family: "Inter";
+            font-size: 22px;
+            font-weight: 600;
+            letter-spacing: 0.25px;
             horizontal-alignment: center;
             wrap: word-wrap;
         }

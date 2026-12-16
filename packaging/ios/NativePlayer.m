@@ -343,6 +343,12 @@ static XtreamPlayerViewController *gPlayerRef;
     NSArray<NSString *> *vlcOptions = @[
         @"--avcodec-hw=videotoolbox",
         @"--http-reconnect",
+        @"--freetype-font=Avenir Next",
+        @"--freetype-bold",
+        @"--freetype-color=15921906",
+        @"--freetype-outline-thickness=3",
+        @"--freetype-shadow-opacity=140",
+        @"--freetype-background-opacity=0",
         [NSString stringWithFormat:@"--prefetch-buffer-size=%d", prefetchKB],
         [NSString stringWithFormat:@"--prefetch-read-size=%d", readBytes],
     ];

@@ -60,11 +60,16 @@ fn android_main(app: AndroidApp) {
 /// the fallback chain, giving full HarfBuzz/Parley Arabic shaping and RTL bidi.
 fn setup_arabic_fallback_font(data_dir: &std::path::Path) {
     const ARABIC_FONT: &[u8] = include_bytes!("../assets/NotoSansArabic-Regular.ttf");
+    const SUBTITLE_FONT: &[u8] = include_bytes!("../assets/Inter.ttf");
     let fonts_dir = data_dir.join("fonts");
+    let _ = std::fs::create_dir_all(&fonts_dir);
     let arabic_path = fonts_dir.join("NotoSansArabic-Regular.ttf");
     if !arabic_path.is_file() {
-        let _ = std::fs::create_dir_all(&fonts_dir);
         let _ = std::fs::write(&arabic_path, ARABIC_FONT);
+    }
+    let subtitle_font_path = fonts_dir.join("Inter.ttf");
+    if !subtitle_font_path.is_file() {
+        let _ = std::fs::write(&subtitle_font_path, SUBTITLE_FONT);
     }
 
     let mut paths: Vec<std::path::PathBuf> = [
@@ -76,6 +81,10 @@ fn setup_arabic_fallback_font(data_dir: &std::path::Path) {
     .map(std::path::PathBuf::from)
     .filter(|p| p.is_file())
     .collect();
+
+    if subtitle_font_path.is_file() {
+        paths.push(subtitle_font_path);
+    }
 
     if arabic_path.is_file() {
         paths.push(arabic_path);
