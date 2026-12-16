@@ -275,6 +275,13 @@ pub struct Person {
 
 #[derive(Clone, Debug, Default, Serialize, Deserialize)]
 #[serde(default)]
+pub struct ProxyHeaders {
+    #[serde(default)]
+    pub request: std::collections::HashMap<String, String>,
+}
+
+#[derive(Clone, Debug, Default, Serialize, Deserialize)]
+#[serde(default)]
 pub struct BehaviorHints {
     #[serde(rename = "bingeGroup", deserialize_with = "de::string")]
     pub binge_group: String,
@@ -284,6 +291,8 @@ pub struct BehaviorHints {
     pub video_size: i64,
     #[serde(rename = "notWebReady")]
     pub not_web_ready: bool,
+    #[serde(rename = "proxyHeaders")]
+    pub proxy_headers: ProxyHeaders,
 }
 
 #[derive(Clone, Debug, Default, Serialize, Deserialize)]
@@ -312,6 +321,23 @@ impl Stream {
     pub fn playable_url(&self) -> Option<&str> {
         let url = self.url.trim();
         (url.starts_with("http://") || url.starts_with("https://")).then_some(url)
+    }
+
+    /// Custom HTTP request headers required by the stream (`behaviorHints.proxyHeaders.request`).
+    pub fn request_headers(&self) -> Vec<(String, String)> {
+        let mut headers: Vec<(String, String)> = self
+            .behavior_hints
+            .proxy_headers
+            .request
+            .iter()
+            .filter_map(|(k, v)| {
+                let k = k.trim();
+                let v = v.trim();
+                (!k.is_empty() && !v.is_empty()).then(|| (k.to_string(), v.to_string()))
+            })
+            .collect();
+        headers.sort_by(|a, b| a.0.cmp(&b.0));
+        headers
     }
 
     /// Addons put the quality/source on the first line of `name` and the release details

@@ -81,7 +81,7 @@ impl Metadata {
             .timeout(Duration::from_secs(30))
             .pool_max_idle_per_host(4)
             // Wikidata asks clients to identify themselves.
-            .user_agent("xtream-player/0.4 (https://github.com/zyadmostafa/iptv_xtream)")
+            .user_agent("xtream-player/0.4 (https://github.com/ziadmostafa/iptv_xtream)")
             .build()
             .expect("Failed to build HTTP client");
         Metadata { client, db }

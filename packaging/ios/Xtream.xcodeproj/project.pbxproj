@@ -212,7 +212,7 @@
 					"-framework Security",
 					"-framework SystemConfiguration",
 				);
-				PRODUCT_BUNDLE_IDENTIFIER = com.zyadmostafa.xtream;
+				PRODUCT_BUNDLE_IDENTIFIER = com.ziadmostafa.xtream;
 				RUST_PROFILE = debug;
 				RUST_TARGET = "aarch64-apple-ios";
 				"RUST_TARGET[sdk=iphonesimulator*]" = "aarch64-apple-ios-sim";
@@ -375,7 +375,7 @@
 					"-framework Security",
 					"-framework SystemConfiguration",
 				);
-				PRODUCT_BUNDLE_IDENTIFIER = com.zyadmostafa.xtream;
+				PRODUCT_BUNDLE_IDENTIFIER = com.ziadmostafa.xtream;
 				RUST_PROFILE = release;
 				RUST_TARGET = "aarch64-apple-ios";
 				"RUST_TARGET[sdk=iphonesimulator*]" = "aarch64-apple-ios-sim";

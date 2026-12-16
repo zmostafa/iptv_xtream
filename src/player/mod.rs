@@ -17,6 +17,8 @@ pub struct PlayItem {
     pub resume: f64,
     /// Episode thumbnail URL shown on the "up next" card (empty when unknown).
     pub thumbnail: String,
+    /// Optional HTTP request headers (e.g. Stremio `behaviorHints.proxyHeaders.request`).
+    pub headers: Vec<(String, String)>,
 }
 
 /// What the player shows while a video opens or buffers: the title's backdrop, dimmed, with its
@@ -72,6 +74,7 @@ impl PlayRequest {
                 watch_id,
                 resume: 0.0,
                 thumbnail: String::new(),
+                headers: Vec::new(),
             }],
             title,
             start: 0,
@@ -122,6 +125,8 @@ pub struct PlaybackStatus {
     pub has_video: bool,
     /// The last item played to its end.
     pub finished: bool,
+    /// Playback error reported by the player when a stream fails to open or decode.
+    pub error: Option<String>,
 }
 
 /// Settings key of the "up next" lead time (seconds before the end; 0 turns the card off).
@@ -193,6 +198,7 @@ mod tests {
             watch_id: Some(2),
             resume: 0.0,
             thumbnail: String::new(),
+            headers: Vec::new(),
         });
         assert_eq!(series.episode_label(0), "S01E04 · The One with George Stephanopoulos");
         assert_eq!(series.episode_label(1), "S01E05 · The One with the East German Laundry Detergent");

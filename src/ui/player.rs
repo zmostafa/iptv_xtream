@@ -347,7 +347,12 @@ impl Player {
             let request = self.request.borrow();
             let store = ui.global::<Store>();
             store.set_player_paused(status.paused);
-            store.set_player_buffering(status.buffering || !status.has_video && !status.finished);
+            if let Some(err) = status.error {
+                store.set_player_error(err.into());
+                store.set_player_buffering(false);
+            } else {
+                store.set_player_buffering(status.buffering || !status.has_video && !status.finished);
+            }
             if status.has_video {
                 store.set_player_loaded(true);
             }

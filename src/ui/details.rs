@@ -61,7 +61,7 @@ fn provider_plots(state: &DetailsState) -> Vec<String> {
 pub enum SourceEntry {
     Provider,
     ProviderEpisode(usize),
-    Url { title: String, url: String },
+    Url { title: String, url: String, headers: Vec<(String, String)> },
     Unplayable,
 }
 
@@ -1232,10 +1232,12 @@ impl App {
                 details: details.trim().to_string().into(),
                 playable: playable.is_some(),
             });
+            let headers = stream.request_headers();
             entries.push(match playable {
                 Some(url) => SourceEntry::Url {
                     title: title.to_string(),
                     url,
+                    headers,
                 },
                 None => SourceEntry::Unplayable,
             });
@@ -1246,9 +1248,10 @@ impl App {
         let entry = match self.sources.borrow().get(index) {
             Some(SourceEntry::Provider) => Some(SourceEntry::Provider),
             Some(SourceEntry::ProviderEpisode(i)) => Some(SourceEntry::ProviderEpisode(*i)),
-            Some(SourceEntry::Url { title, url }) => Some(SourceEntry::Url {
+            Some(SourceEntry::Url { title, url, headers }) => Some(SourceEntry::Url {
                 title: title.clone(),
                 url: url.clone(),
+                headers: headers.clone(),
             }),
             _ => None,
         };
@@ -1260,8 +1263,11 @@ impl App {
                 }
             }
             Some(SourceEntry::ProviderEpisode(i)) => self.play_episode(i),
-            Some(SourceEntry::Url { title, url }) => {
+            Some(SourceEntry::Url { title, url, headers }) => {
                 let mut req = PlayRequest::single(title, url, None, false);
+                if let Some(item) = req.items.first_mut() {
+                    item.headers = headers;
+                }
                 req.artwork = self.details_artwork.borrow().clone();
                 self.play(req);
             }

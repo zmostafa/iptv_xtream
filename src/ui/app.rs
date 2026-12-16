@@ -695,6 +695,7 @@ impl App {
                         watch_id: None,
                         resume: 0.0,
                         thumbnail: String::new(),
+                        headers: Vec::new(),
                     })
                     .collect(),
                 start,
@@ -749,6 +750,7 @@ impl App {
                     .and_then(|t| t.clone())
                     .or_else(|| episode.info.thumbnail().map(str::to_owned))
                     .unwrap_or_default(),
+                headers: Vec::new(),
             })
             .collect();
         self.play(PlayRequest {

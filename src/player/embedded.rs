@@ -6,6 +6,7 @@
 
 use super::{PlayRequest, PlaybackStatus};
 use glow::HasContext;
+use libmpv2::events::{mpv_event_id, Event};
 use libmpv2::render::{OpenGLInitParams, RenderContext, RenderParam, RenderParamApiType};
 use libmpv2::Mpv;
 use std::ffi::{c_void, CStr, CString};
@@ -14,6 +15,8 @@ use std::num::NonZeroU32;
 use std::path::Path;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex};
+
+const DEFAULT_USER_AGENT: &str = "Mozilla/5.0 (Linux; Android 11; SHIELD Android TV) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0.0.0 Safari/537.36";
 
 pub type GetProcAddress<'a> = &'a dyn Fn(&CStr) -> *const c_void;
 
@@ -52,6 +55,7 @@ pub struct EmbeddedPlayer {
     frame_ready: Arc<AtomicBool>,
     repaint: Arc<dyn Fn() + Send + Sync>,
     live: AtomicBool,
+    last_error: Mutex<Option<String>>,
 }
 
 impl EmbeddedPlayer {
@@ -63,7 +67,38 @@ impl EmbeddedPlayer {
             init.set_option("vo", "libmpv")?;
             // Android decodes with MediaCodec and copies each frame back to memory: the render API
             // can't share the decoder's surface. Desktop keeps the zero-copy hardware decoders.
-            init.set_option("hwdec", if cfg!(target_os = "android") { "auto-copy" } else { "auto-safe" })?;
+            init.set_option("hwdec", if cfg!(target_os = "android") { "mediacodec-copy,auto-copy" } else { "auto-safe" })?;
+            let _ = init.set_option("hwdec-codecs", "all");
+            let _ = init.set_option("vd-lavc-dr", "yes");
+            // GPU shader quality: 16-bit float internal FBO, high-quality scaling, HDR->SDR tone
+            // mapping, dithering and light debanding. Optional so older desktop libmpv builds work.
+            let _ = init.set_option("fbo-format", "rgba16f");
+            let _ = init.set_option("scale", "spline36");
+            let _ = init.set_option("dscale", "mitchell");
+            let _ = init.set_option("cscale", "bilinear");
+            let _ = init.set_option("correct-downscaling", "yes");
+            let _ = init.set_option("linear-downscaling", "yes");
+            let _ = init.set_option("dither-depth", "auto");
+            let _ = init.set_option("tone-mapping", "bt.2390");
+            let _ = init.set_option("gamut-mapping-mode", "perceptual");
+            let _ = init.set_option("deband", "yes");
+            let _ = init.set_option("deband-iterations", "1");
+            let _ = init.set_option("deband-threshold", "35");
+            let _ = init.set_option("deband-range", "16");
+            let _ = init.set_option("deband-grain", "0");
+            #[cfg(target_os = "android")]
+            {
+                // GLES 3.0 has no compute shaders; static HDR metadata avoids stalls on Tegra X1.
+                let _ = init.set_option("hdr-compute-peak", "no");
+                // AudioTrack enables HDMI bitstream surround passthrough (AC3/E-AC3/Atmos/DTS/TrueHD)
+                // on Shield TV, with multichannel PCM / AAudio / OpenSLES as fallbacks.
+                let _ = init.set_option("ao", "audiotrack,aaudio,opensles");
+                let _ = init.set_option("audio-spdif", "ac3,eac3,dts,dts-hd,truehd");
+                let _ = init.set_option("audio-channels", "auto-safe");
+                // FFmpeg's mbedtls on Android has no single PEM CA bundle; without this, HTTPS
+                // Stremio/debrid streams fail TLS verification.
+                let _ = init.set_option("tls-verify", "no");
+            }
             // Never block the GUI thread inside `render` waiting for the frame's display time.
             init.set_option("video-timing-offset", "0")?;
             init.set_option("keep-open", "yes")?;
@@ -72,15 +107,24 @@ impl EmbeddedPlayer {
                 init.set_option("watch-later-directory", watch_later_dir.as_str())?;
             }
             init.set_option("ytdl", "no")?;
+            let _ = init.set_option("user-agent", DEFAULT_USER_AGENT);
             init.set_option("cache", "yes")?;
             init.set_option("demuxer-max-bytes", "200MiB")?;
-            init.set_option("network-timeout", "30")?;
+            let _ = init.set_option("demuxer-max-back-bytes", "50MiB");
+            let _ = init.set_option("demuxer-readahead-secs", "20");
+            init.set_option("network-timeout", "45")?;
+            let _ = init.set_option(
+                "stream-lavf-o",
+                "reconnect=1,reconnect_streamed=1,reconnect_on_network_error=1,reconnect_delay_max=5",
+            );
             init.set_option("input-default-bindings", "no")?;
             init.set_option("audio-client-name", "xtream")?;
             Ok(())
         })
         .map_err(|e| format!("Failed to start libmpv: {e}"))?;
         let _ = mpv.disable_all_events();
+        let _ = mpv.enable_event(mpv_event_id::EndFile);
+        let _ = mpv.enable_event(mpv_event_id::FileLoaded);
 
         Ok(EmbeddedPlayer {
             gl: Mutex::new(None),
@@ -88,6 +132,7 @@ impl EmbeddedPlayer {
             frame_ready: Arc::new(AtomicBool::new(true)),
             repaint: Arc::new(repaint),
             live: AtomicBool::new(false),
+            last_error: Mutex::new(None),
         })
     }
 
@@ -196,8 +241,33 @@ impl EmbeddedPlayer {
 
     pub fn play(&self, request: &PlayRequest) {
         self.live.store(request.live, Ordering::Relaxed);
+        *self.last_error.lock().unwrap() = None;
         // Both options outlive the file they were set for, so every play sets them afresh.
         let _ = self.mpv.command("change-list", &["external-files", "clr", ""]);
+        let _ = self.mpv.command("change-list", &["http-header-fields", "clr", ""]);
+        let _ = self.mpv.set_property("user-agent", DEFAULT_USER_AGENT);
+        let _ = self.mpv.set_property("referrer", "");
+        if let Some(item) = request.items.get(request.start).or_else(|| request.items.first()) {
+            for (k, v) in &item.headers {
+                if k.eq_ignore_ascii_case("user-agent") {
+                    let _ = self.mpv.set_property("user-agent", v.as_str());
+                } else if k.eq_ignore_ascii_case("referer") || k.eq_ignore_ascii_case("referrer") {
+                    let _ = self.mpv.set_property("referrer", v.as_str());
+                } else {
+                    let field = format!("{k}: {v}");
+                    let _ = self.mpv.command("change-list", &["http-header-fields", "append", &field]);
+                }
+            }
+            // Log scheme + host only (never path/query, which may embed debrid keys or tokens).
+            if let Some((scheme, rest)) = item.url.split_once("://") {
+                let host = rest.split('/').next().unwrap_or("");
+                log::info!(
+                    "[PLAYER] Opening {} ({scheme}://{host}, {} custom headers)",
+                    item.title,
+                    item.headers.len()
+                );
+            }
+        }
         if request.multiview && request.items.len() > 1 {
             let tiles = request.items.len().min(super::MULTIVIEW_MAX);
             for item in &request.items[1..tiles] {
@@ -281,6 +351,31 @@ impl EmbeddedPlayer {
 
     pub fn status(&self) -> PlaybackStatus {
         let mpv = &self.mpv;
+        while let Some(ev) = mpv.wait_event(0.0) {
+            match ev {
+                Ok(Event::FileLoaded) => {
+                    let hwdec = mpv.get_property::<String>("hwdec-current").unwrap_or_else(|_| "none".into());
+                    let vcodec = mpv.get_property::<String>("video-codec").unwrap_or_default();
+                    let w = mpv.get_property::<i64>("video-params/w").unwrap_or(0);
+                    let h = mpv.get_property::<i64>("video-params/h").unwrap_or(0);
+                    let pixfmt = mpv.get_property::<String>("video-params/pixelformat").unwrap_or_default();
+                    let primaries = mpv.get_property::<String>("video-params/primaries").unwrap_or_default();
+                    let gamma = mpv.get_property::<String>("video-params/gamma").unwrap_or_default();
+                    let acodec = mpv.get_property::<String>("audio-codec-name").unwrap_or_default();
+                    let ch = mpv.get_property::<i64>("audio-params/channel-count").unwrap_or(0);
+                    let ao = mpv.get_property::<String>("current-ao").unwrap_or_default();
+                    log::info!(
+                        "[PLAYER] Loaded: hwdec={hwdec} video={vcodec} ({w}x{h} {pixfmt} {primaries}/{gamma}) audio={acodec} ({ch}ch via {ao})"
+                    );
+                }
+                Err(err) => {
+                    log::error!("[PLAYER] Stream failed: {err}");
+                    *self.last_error.lock().unwrap() = Some(format!("Could not play stream: {err}"));
+                }
+                _ => {}
+            }
+        }
+        let error = self.last_error.lock().unwrap().clone();
         let paused = mpv.get_property("pause").unwrap_or(false);
         let playlist_pos = mpv.get_property("playlist-pos").unwrap_or(-1);
         let playlist_count = mpv.get_property("playlist-count").unwrap_or(0);
@@ -290,7 +385,8 @@ impl EmbeddedPlayer {
             position: mpv.get_property("time-pos").unwrap_or(0.0),
             duration: mpv.get_property("duration").unwrap_or(0.0),
             paused,
-            buffering: !eof
+            buffering: error.is_none()
+                && !eof
                 && (mpv.get_property("paused-for-cache").unwrap_or(false) || (core_idle && !paused)),
             volume: mpv.get_property("volume").unwrap_or(100.0),
             muted: mpv.get_property("mute").unwrap_or(false),
@@ -298,6 +394,7 @@ impl EmbeddedPlayer {
             playlist_count,
             has_video: mpv.get_property("vo-configured").unwrap_or(false),
             finished: eof && playlist_pos + 1 >= playlist_count,
+            error,
         }
     }
 }

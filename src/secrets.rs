@@ -13,7 +13,7 @@ static UNAVAILABLE: AtomicBool = AtomicBool::new(false);
 
 /// Keychain service name of every entry.
 #[cfg(any(target_os = "macos", target_os = "ios", test))]
-const SERVICE: &str = "com.zyadmostafa.xtream";
+const SERVICE: &str = "com.ziadmostafa.xtream";
 
 /// Lookups are cached: the Keychain is slow-ish and asked often (every API client, every login).
 fn cache() -> &'static Mutex<HashMap<String, Option<String>>> {
