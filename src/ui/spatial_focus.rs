@@ -128,10 +128,10 @@ pub fn focus_first_source(window: &slint::Window) {
                 let geom = item.geometry();
                 let w = geom.width() as f32;
                 let h = geom.height() as f32;
-                if w >= 400.0 && h >= 40.0 {
+                if w >= 400.0 && w < 850.0 && h >= 40.0 && h < 300.0 {
                     let pos = item.map_to_window(LogicalPoint::default());
                     let y = pos.y as f32;
-                    if best.as_ref().is_none_or(|(by, _)| y < *by) {
+                    if y >= 140.0 && best.as_ref().is_none_or(|(by, _)| y < *by) {
                         best = Some((y, item.clone()));
                     }
                 }
