@@ -274,15 +274,19 @@ component AioHero inherits Rectangle {
     }
     // AIOStreams-style focusable pagination dots at the bottom-right of the featured hero.
     if Store.hero-count > 1: HorizontalLayout {
-        x: parent.width - self.preferred-width - 40px;
-        y: parent.height - 46px;
+        x: 0px;
+        y: parent.height - 48px;
+        width: parent.width;
+        height: 24px;
+        padding-right: 40px;
         spacing: 8px;
-        alignment: center;
+        alignment: end;
         for i in Store.hero-count: Rectangle {
+            y: (parent.height - self.height) / 2;
             width: i == Store.hero-index ? 26px : 10px;
             height: 10px;
             border-radius: 5px;
-            background: (i == Store.hero-index || dot-scope.has-focus) ? white : #ffffff4d;
+            background: (i == Store.hero-index || dot-scope.has-focus) ? white : #ffffff55;
             border-width: dot-scope.has-focus ? 2px : 0px;
             border-color: Theme.accent;
             animate width { duration: 180ms; easing: ease-out; }

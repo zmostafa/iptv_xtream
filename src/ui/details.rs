@@ -1170,11 +1170,11 @@ impl App {
         store.set_sources_loading(!addons.is_empty());
         store.set_sources_visible(true);
         #[cfg(target_os = "android")]
-        {
+        if rows_model.row_count() > 0 {
             let weak = self.ui.clone();
             let _ = slint::invoke_from_event_loop(move || {
                 if let Some(ui) = weak.upgrade() {
-                    super::spatial_focus::move_focus(ui.window(), 0, 1);
+                    super::spatial_focus::ensure_focus(ui.window());
                 }
             });
         }
@@ -1211,8 +1211,8 @@ impl App {
                             let weak = app.ui.clone();
                             let _ = slint::invoke_from_event_loop(move || {
                                 if let Some(ui) = weak.upgrade() {
-                                    // Focus the first source row directly instead of leaving focus on the close button.
-                                    super::spatial_focus::move_focus(ui.window(), 0, 1);
+                                    // Focus the first source row directly instead of stepping past it.
+                                    super::spatial_focus::ensure_focus(ui.window());
                                 }
                             });
                         }
