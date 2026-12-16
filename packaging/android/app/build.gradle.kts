@@ -12,11 +12,11 @@ val rustlsVerifierVersion: String = run {
 }
 
 android {
-    namespace = "com.zyadmostafa.xtream"
+    namespace = "com.ziadmostafa.xtream"
     compileSdk = 35
 
     defaultConfig {
-        applicationId = "com.zyadmostafa.xtream"
+        applicationId = "com.ziadmostafa.xtream"
         minSdk = 26
         targetSdk = 35
         versionCode = 1

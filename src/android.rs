@@ -13,7 +13,7 @@ use std::ffi::{c_char, c_int, c_void, CString};
 use std::mem::ManuallyDrop;
 
 /// The app's package, where the Java helper `ScreenAwake` lives.
-const PACKAGE: &str = "com.zyadmostafa.xtream";
+const PACKAGE: &str = "com.ziadmostafa.xtream";
 
 #[link(name = "dl")]
 extern "C" {

@@ -1,4 +1,4 @@
-package com.zyadmostafa.xtream;
+package com.ziadmostafa.xtream;
 
 import android.app.Activity;
 import android.view.View;
