@@ -1172,9 +1172,9 @@ impl App {
         #[cfg(target_os = "android")]
         if rows_model.row_count() > 0 {
             let weak = self.ui.clone();
-            let _ = slint::invoke_from_event_loop(move || {
+            slint::Timer::single_shot(std::time::Duration::from_millis(60), move || {
                 if let Some(ui) = weak.upgrade() {
-                    super::spatial_focus::ensure_focus(ui.window());
+                    super::spatial_focus::focus_first_source(ui.window());
                 }
             });
         }
@@ -1209,10 +1209,9 @@ impl App {
                         #[cfg(target_os = "android")]
                         if !had_rows && rows_model.row_count() > 0 {
                             let weak = app.ui.clone();
-                            let _ = slint::invoke_from_event_loop(move || {
+                            slint::Timer::single_shot(std::time::Duration::from_millis(60), move || {
                                 if let Some(ui) = weak.upgrade() {
-                                    // Focus the first source row directly instead of stepping past it.
-                                    super::spatial_focus::ensure_focus(ui.window());
+                                    super::spatial_focus::focus_first_source(ui.window());
                                 }
                             });
                         }

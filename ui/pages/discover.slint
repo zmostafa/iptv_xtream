@@ -115,6 +115,21 @@ component AioHero inherits Rectangle {
     Rectangle {
         background: @linear-gradient(0deg, Theme.bg 0%, Theme.bg.with-alpha(0.7) 18%, Theme.bg.with-alpha(0) 55%);
     }
+    // Touch/drag swipe anywhere on the hero banner to browse featured titles (iPad & desktop).
+    hero-swipe := TouchArea {
+        property <length> press-x: 0px;
+        pointer-event(event) => {
+            if event.kind == PointerEventKind.down {
+                self.press-x = self.mouse-x;
+            } else if event.kind == PointerEventKind.up {
+                if self.mouse-x - self.press-x < -40px {
+                    Store.hero-next();
+                } else if self.mouse-x - self.press-x > 40px {
+                    Store.hero-prev();
+                }
+            }
+        }
+    }
     VerticalLayout {
         x: 88px;
         width: min(parent.width - 120px, 560px);

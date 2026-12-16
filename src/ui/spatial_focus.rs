@@ -106,6 +106,50 @@ pub fn focus_content_if_sidebar(window: &slint::Window) {
     }
 }
 
+/// Focuses the first row inside the Sources modal list (a wide `FocusScope` inside the sheet's
+/// `ListView`) so pressing OK immediately plays provider #1 and pressing Down moves to #2.
+#[cfg(target_os = "android")]
+pub fn focus_first_source(window: &slint::Window) {
+    let inner = WindowInner::from_pub(window);
+    let Some(root) = inner.window_item_rc() else {
+        return;
+    };
+    let mut best: Option<(f32, _)> = None;
+    let mut stack = vec![root];
+    while let Some(item) = stack.pop() {
+        if let Some(clip) = item.downcast::<Clip>() {
+            let geom = item.geometry();
+            if clip.as_pin_ref().clip() && geom.width() <= 0.0 && geom.height() <= 0.0 {
+                continue;
+            }
+        }
+        if let Some(scope) = item.downcast::<FocusScope>() {
+            if scope.as_pin_ref().enabled() {
+                let geom = item.geometry();
+                let w = geom.width() as f32;
+                let h = geom.height() as f32;
+                if w >= 400.0 && h >= 40.0 {
+                    let pos = item.map_to_window(LogicalPoint::default());
+                    let y = pos.y as f32;
+                    if best.as_ref().is_none_or(|(by, _)| y < *by) {
+                        best = Some((y, item.clone()));
+                    }
+                }
+            }
+        }
+        let mut child = item.first_child();
+        while let Some(c) = child {
+            let next = c.next_sibling();
+            stack.push(c);
+            child = next;
+        }
+    }
+    if let Some((y, target)) = best {
+        log::info!("[NAV] focus_first_source -> row at y={y:.0}");
+        inner.set_focus_item(&target, true, FocusReason::TabNavigation);
+    }
+}
+
 /// Moves focus in direction `(dx, dy)` where `dx, dy` are in `{-1, 0, 1}`.
 /// When `(dx, dy) == (0, 0)`, focuses the top-left-most focusable item.
 pub fn move_focus(window: &slint::Window, dx: i32, dy: i32) {
