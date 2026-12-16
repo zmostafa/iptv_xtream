@@ -118,10 +118,20 @@ impl Player {
         };
         let player = match EmbeddedPlayer::new(&data_dir.join("watch_later"), repaint) {
             Ok(player) => {
-                // libmpv is loaded now, so FFmpeg's hardware decoder can get the JavaVM.
+                let player = Arc::new(player);
+                // libmpv is loaded now, so FFmpeg's hardware decoder can get the JavaVM, and the
+                // native Android HDR SurfaceView can attach directly to libmpv.
                 #[cfg(target_os = "android")]
-                crate::android::register_ffmpeg_java_vm();
-                Arc::new(player)
+                {
+                    crate::android::register_ffmpeg_java_vm();
+                    let p = player.clone();
+                    crate::android::set_surface_callback(Arc::new(move |ev| match ev {
+                        crate::android::SurfaceEvent::Created(wid) => p.attach_android_surface(wid),
+                        crate::android::SurfaceEvent::Changed(w, h) => p.resize_android_surface(w, h),
+                        crate::android::SurfaceEvent::Destroyed => p.detach_android_surface(),
+                    }));
+                }
+                player
             }
             Err(err) => {
                 log::error!("[PLAYER] {err}");
@@ -141,6 +151,7 @@ impl Player {
         let weak = ui.as_weak();
         let result = ui.window().set_rendering_notifier(move |rendering, api| match rendering {
             RenderingState::RenderingSetup => {
+                #[cfg(not(target_os = "android"))]
                 if let GraphicsAPI::NativeOpenGL { get_proc_address } = api {
                     let gl = unsafe { glow::Context::from_loader_function_cstr(|name| get_proc_address(name)) };
                     if let Err(err) = unsafe { state.player.init_gl(*get_proc_address) } {
@@ -157,36 +168,41 @@ impl Player {
                     }
                     *state.gl.borrow_mut() = Some(gl);
                 }
+                #[cfg(target_os = "android")]
+                let _ = api;
             }
             RenderingState::BeforeRendering => {
-                if !state.active.get() {
-                    return;
-                }
-                let Some(ui) = weak.upgrade() else {
-                    return;
-                };
-                let gl = state.gl.borrow();
-                let Some(gl) = gl.as_ref() else {
-                    return;
-                };
-                if let Some(request) = state.pending.borrow_mut().take() {
-                    state.player.play(&request);
-                }
-                let size = ui.window().size();
-                let surface = unsafe { state.player.render(gl, size.width as i32, size.height as i32) };
-                if let Some(surface) = surface {
-                    let current = (surface.texture.0.get(), surface.width, surface.height);
-                    if state.texture.get() != Some(current) {
-                        state.texture.set(Some(current));
-                        let image = unsafe {
-                            BorrowedOpenGLTextureBuilder::new_gl_2d_rgba_texture(
-                                surface.texture.0,
-                                (surface.width as u32, surface.height as u32).into(),
-                            )
+                #[cfg(not(target_os = "android"))]
+                {
+                    if !state.active.get() {
+                        return;
+                    }
+                    let Some(ui) = weak.upgrade() else {
+                        return;
+                    };
+                    let gl = state.gl.borrow();
+                    let Some(gl) = gl.as_ref() else {
+                        return;
+                    };
+                    if let Some(request) = state.pending.borrow_mut().take() {
+                        state.player.play(&request);
+                    }
+                    let size = ui.window().size();
+                    let surface = unsafe { state.player.render(gl, size.width as i32, size.height as i32) };
+                    if let Some(surface) = surface {
+                        let current = (surface.texture.0.get(), surface.width, surface.height);
+                        if state.texture.get() != Some(current) {
+                            state.texture.set(Some(current));
+                            let image = unsafe {
+                                BorrowedOpenGLTextureBuilder::new_gl_2d_rgba_texture(
+                                    surface.texture.0,
+                                    (surface.width as u32, surface.height as u32).into(),
+                                )
+                            }
+                            .origin(BorrowedOpenGLTextureOrigin::BottomLeft)
+                            .build();
+                            ui.global::<Store>().set_video_frame(image);
                         }
-                        .origin(BorrowedOpenGLTextureOrigin::BottomLeft)
-                        .build();
-                        ui.global::<Store>().set_video_frame(image);
                     }
                 }
             }
@@ -195,6 +211,7 @@ impl Player {
                 if state.active.replace(false) {
                     state.pending.borrow_mut().take();
                     state.player.stop();
+                    let _ = crate::android::set_video_surface_visible(false);
                     let _ = crate::android::set_screen_awake(false);
                     let weak_ui = weak.clone();
                     let _ = slint::invoke_from_event_loop(move || {
@@ -290,10 +307,17 @@ impl Player {
                 self.external.borrow_mut().stop();
                 embedded.active.set(true);
                 #[cfg(target_os = "android")]
-                if let Err(err) = crate::android::set_screen_awake(true) {
-                    log::warn!("[PLAYER] could not keep the screen on: {err}");
+                {
+                    if let Err(err) = crate::android::set_screen_awake(true) {
+                        log::warn!("[PLAYER] could not keep the screen on: {err}");
+                    }
+                    let _ = crate::android::set_video_surface_visible(true);
+                    embedded.player.play_on_android_surface(&request);
                 }
-                *embedded.pending.borrow_mut() = Some(request.clone());
+                #[cfg(not(target_os = "android"))]
+                {
+                    *embedded.pending.borrow_mut() = Some(request.clone());
+                }
                 *self.request.borrow_mut() = Some(request);
                 let store = ui.global::<Store>();
                 store.set_player_error("".into());
@@ -322,8 +346,11 @@ impl Player {
                 embedded.pending.borrow_mut().take();
                 embedded.player.stop();
                 #[cfg(target_os = "android")]
-                if let Err(err) = crate::android::set_screen_awake(false) {
-                    log::warn!("[PLAYER] could not let the screen sleep: {err}");
+                {
+                    let _ = crate::android::set_video_surface_visible(false);
+                    if let Err(err) = crate::android::set_screen_awake(false) {
+                        log::warn!("[PLAYER] could not let the screen sleep: {err}");
+                    }
                 }
             }
         }

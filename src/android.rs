@@ -41,6 +41,7 @@ fn android_main(app: AndroidApp) {
         return;
     }
     let _ = suppress_startup_keyboard();
+    let _ = init_video_surface();
     // Must run before any HTTPS request (the UI starts loading right away).
     if let Err(err) = init_tls_verifier() {
         crate::diagnostics::record_crash(&format!("TLS verifier init failed: {err}"));
@@ -256,4 +257,132 @@ pub fn open_url(url: &str) -> Result<(), String> {
         )?;
         Ok(())
     })
+}
+
+/// Native `SurfaceView` lifecycle state for zero-copy HDR10/HLG/Dolby Vision playback via `libmpv`.
+#[derive(Clone, Copy, Debug)]
+pub enum SurfaceEvent {
+    Created(i64),
+    Changed(i32, i32),
+    Destroyed,
+}
+
+static VIDEO_SURFACE_WID: std::sync::atomic::AtomicI64 = std::sync::atomic::AtomicI64::new(0);
+static VIDEO_SURFACE_SIZE: std::sync::Mutex<(i32, i32)> = std::sync::Mutex::new((0, 0));
+static VIDEO_SURFACE_CB: std::sync::Mutex<Option<std::sync::Arc<dyn Fn(SurfaceEvent) + Send + Sync>>> =
+    std::sync::Mutex::new(None);
+
+pub fn set_surface_callback(cb: std::sync::Arc<dyn Fn(SurfaceEvent) + Send + Sync>) {
+    *VIDEO_SURFACE_CB.lock().unwrap() = Some(cb.clone());
+    let wid = VIDEO_SURFACE_WID.load(std::sync::atomic::Ordering::Acquire);
+    if wid != 0 {
+        cb(SurfaceEvent::Created(wid));
+        let (w, h) = *VIDEO_SURFACE_SIZE.lock().unwrap();
+        if w > 0 && h > 0 {
+            cb(SurfaceEvent::Changed(w, h));
+        }
+    }
+}
+
+pub fn current_video_surface_wid() -> i64 {
+    VIDEO_SURFACE_WID.load(std::sync::atomic::Ordering::Acquire)
+}
+
+pub fn init_video_surface() -> Result<(), String> {
+    with_activity(|env, activity| {
+        let loader = env
+            .call_method(activity, jni_str!("getClassLoader"), jni_sig!("()Ljava/lang/ClassLoader;"), &[])?
+            .l()?;
+        let name = env.new_string(format!("{PACKAGE}.VideoSurface"))?;
+        let class_object = env
+            .call_method(
+                &loader,
+                jni_str!("loadClass"),
+                jni_sig!("(Ljava/lang/String;)Ljava/lang/Class;"),
+                &[JValue::Object(&name)],
+            )?
+            .l()?;
+        let class = unsafe { JClass::from_raw(env, class_object.into_raw()) };
+        env.call_static_method(
+            &class,
+            jni_str!("attach"),
+            jni_sig!("(Landroid/app/Activity;)V"),
+            &[JValue::Object(activity)],
+        )?;
+        Ok(())
+    })
+}
+
+pub fn set_video_surface_visible(visible: bool) -> Result<(), String> {
+    with_activity(|env, activity| {
+        let loader = env
+            .call_method(activity, jni_str!("getClassLoader"), jni_sig!("()Ljava/lang/ClassLoader;"), &[])?
+            .l()?;
+        let name = env.new_string(format!("{PACKAGE}.VideoSurface"))?;
+        let class_object = env
+            .call_method(
+                &loader,
+                jni_str!("loadClass"),
+                jni_sig!("(Ljava/lang/String;)Ljava/lang/Class;"),
+                &[JValue::Object(&name)],
+            )?
+            .l()?;
+        let class = unsafe { JClass::from_raw(env, class_object.into_raw()) };
+        env.call_static_method(
+            &class,
+            jni_str!("setVisible"),
+            jni_sig!("(Landroid/app/Activity;Z)V"),
+            &[JValue::Object(activity), JValue::Bool(visible)],
+        )?;
+        Ok(())
+    })
+}
+
+#[no_mangle]
+pub unsafe extern "system" fn Java_com_ziadmostafa_xtream_VideoSurface_onSurfaceCreated(
+    env: *mut jni::sys::JNIEnv,
+    _class: jni::sys::jclass,
+    surface: jni::sys::jobject,
+) {
+    if env.is_null() || surface.is_null() {
+        return;
+    }
+    let global = ((*(*env)).v1_2.NewGlobalRef)(env, surface);
+    let wid = global as usize as i64;
+    let old = VIDEO_SURFACE_WID.swap(wid, std::sync::atomic::Ordering::AcqRel);
+    if old != 0 {
+        ((*(*env)).v1_2.DeleteGlobalRef)(env, old as usize as jni::sys::jobject);
+    }
+    log::info!("[PLAYER] Android native HDR Surface created (wid=0x{wid:x})");
+    if let Some(cb) = VIDEO_SURFACE_CB.lock().unwrap().clone() {
+        cb(SurfaceEvent::Created(wid));
+    }
+}
+
+#[no_mangle]
+pub unsafe extern "system" fn Java_com_ziadmostafa_xtream_VideoSurface_onSurfaceChanged(
+    _env: *mut jni::sys::JNIEnv,
+    _class: jni::sys::jclass,
+    width: jni::sys::jint,
+    height: jni::sys::jint,
+) {
+    *VIDEO_SURFACE_SIZE.lock().unwrap() = (width, height);
+    if let Some(cb) = VIDEO_SURFACE_CB.lock().unwrap().clone() {
+        cb(SurfaceEvent::Changed(width, height));
+    }
+}
+
+#[no_mangle]
+pub unsafe extern "system" fn Java_com_ziadmostafa_xtream_VideoSurface_onSurfaceDestroyed(
+    env: *mut jni::sys::JNIEnv,
+    _class: jni::sys::jclass,
+) {
+    let old = VIDEO_SURFACE_WID.swap(0, std::sync::atomic::Ordering::AcqRel);
+    log::info!("[PLAYER] Android native HDR Surface destroyed");
+    if let Some(cb) = VIDEO_SURFACE_CB.lock().unwrap().clone() {
+        cb(SurfaceEvent::Destroyed);
+    }
+    if old != 0 && !env.is_null() {
+        ((*(*env)).v1_2.DeleteGlobalRef)(env, old as usize as jni::sys::jobject);
+    }
 }

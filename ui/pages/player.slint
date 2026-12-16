@@ -5,7 +5,7 @@ import { IconButton, Icon } from "../widgets.slint";
 import { BufferingOverlay } from "../buffering_overlay.slint";
 
 export component PlayerPage inherits Rectangle {
-    background: black;
+    background: Store.android-ui ? transparent : black;
     property <bool> controls-visible: false;
     property <bool> seeking;
     // Active button index in the TV OSD bar (-1 = quick-seek mode, 0..8 = Back, Prev, -10s, Play/Pause, +30s, Next, Subtitles, Audio, Mute).

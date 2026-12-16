@@ -230,7 +230,7 @@ export component AppWindow inherits Window {
     preferred-height: 820px;
     min-width: 360px;
     min-height: 520px;
-    background: Theme.bg;
+    background: (Store.android-ui && Store.page == Page.player) ? transparent : Theme.bg;
     default-font-size: 14px;
     icon: @image-url("../assets/icon/app-icon-512.png");
     forward-focus: root-scope;

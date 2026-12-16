@@ -342,6 +342,7 @@ static XtreamPlayerViewController *gPlayerRef;
     int readBytes = totalMB >= 3500 ? 1048576 : 524288;
     NSArray<NSString *> *vlcOptions = @[
         @"--avcodec-hw=videotoolbox",
+        @"--http-reconnect",
         [NSString stringWithFormat:@"--prefetch-buffer-size=%d", prefetchKB],
         [NSString stringWithFormat:@"--prefetch-read-size=%d", readBytes],
     ];
@@ -855,6 +856,19 @@ static XtreamPlayerViewController *gPlayerRef;
     XtreamLog(@"Starting %@ item (caching=%dms, prefetch=%dMB, ram=%lluMB, avail=%zuMB)",
               _live ? @"live" : @"vod", cachingMs, totalMB >= 3500 ? 64 : 32, totalMB, availMB);
     [media addOptions:@{@"network-caching": @(cachingMs)}];
+    NSDictionary *headers = item[@"headers"];
+    if ([headers isKindOfClass:NSDictionary.class]) {
+        for (NSString *key in headers) {
+            NSString *val = [headers[key] isKindOfClass:NSString.class] ? headers[key] : nil;
+            if (val.length == 0) continue;
+            NSString *lower = key.lowercaseString;
+            if ([lower isEqualToString:@"user-agent"]) {
+                [media addOptions:@{@"http-user-agent": val}];
+            } else if ([lower isEqualToString:@"referer"] || [lower isEqualToString:@"referrer"]) {
+                [media addOptions:@{@"http-referrer": val}];
+            }
+        }
+    }
     double resume = [item[@"resume"] doubleValue];
     if (!_live && resume > 0) {
         [media addOptions:@{@"start-time": @(resume)}];
@@ -1609,7 +1623,7 @@ static XtreamMultiViewController *gMultiRef;
         [_spinners addObject:spinner];
         [_labels addObject:label];
 
-        VLCMediaPlayer *player = [[VLCMediaPlayer alloc] init];
+        VLCMediaPlayer *player = [[VLCMediaPlayer alloc] initWithOptions:@[@"--avcodec-hw=videotoolbox", @"--http-reconnect"]];
         player.delegate = self;
         player.drawable = video;
         NSURL *url = [NSURL URLWithString:_items[i][@"url"]];

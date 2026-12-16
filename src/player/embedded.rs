@@ -56,6 +56,8 @@ pub struct EmbeddedPlayer {
     repaint: Arc<dyn Fn() + Send + Sync>,
     live: AtomicBool,
     last_error: Mutex<Option<String>>,
+    #[cfg(target_os = "android")]
+    pending_android_play: Mutex<Option<PlayRequest>>,
 }
 
 impl EmbeddedPlayer {
@@ -64,15 +66,31 @@ impl EmbeddedPlayer {
         let _ = std::fs::create_dir_all(watch_later_dir);
         let watch_later_dir = watch_later_dir.to_string_lossy().to_string();
         let mpv = Mpv::with_initializer(|init| {
-            init.set_option("vo", "libmpv")?;
-            // Android decodes with MediaCodec and copies each frame back to memory: the render API
-            // can't share the decoder's surface. Desktop keeps the zero-copy hardware decoders.
-            init.set_option("hwdec", if cfg!(target_os = "android") { "mediacodec-copy,auto-copy" } else { "auto-safe" })?;
+            #[cfg(target_os = "android")]
+            {
+                // Android renders directly to a native HDR SurfaceView behind Slint via vo=gpu-next
+                // + zero-copy MediaCodec once the Surface is attached (starts as vo=null until then).
+                init.set_option("vo", "null")?;
+                let _ = init.set_option("gpu-context", "android");
+                init.set_option("hwdec", "mediacodec,mediacodec-copy")?;
+                let _ = init.set_option("target-colorspace-hint", "yes");
+                let _ = init.set_option("hdr-compute-peak", "no");
+                let _ = init.set_option("ao", "aaudio,audiotrack,opensles");
+                let _ = init.set_option("audio-channels", "auto-safe");
+                let _ = init.set_option("tls-verify", "no");
+            }
+            #[cfg(not(target_os = "android"))]
+            {
+                init.set_option("vo", "libmpv")?;
+                init.set_option("hwdec", "auto-safe")?;
+                let _ = init.set_option("deband", "yes");
+                let _ = init.set_option("deband-iterations", "1");
+                let _ = init.set_option("deband-threshold", "35");
+                let _ = init.set_option("deband-range", "16");
+                let _ = init.set_option("deband-grain", "0");
+            }
             let _ = init.set_option("hwdec-codecs", "all");
             let _ = init.set_option("vd-lavc-dr", "yes");
-            // GPU shader quality: 16-bit float internal FBO, high-quality scaling, HDR->SDR tone
-            // mapping, dithering and light debanding (desktop only; on Shield 4K mediacodec-copy,
-            // deband adds heavy per-frame shader load).
             let _ = init.set_option("fbo-format", "rgba16f");
             let _ = init.set_option("scale", "spline36");
             let _ = init.set_option("dscale", "mitchell");
@@ -82,26 +100,6 @@ impl EmbeddedPlayer {
             let _ = init.set_option("dither-depth", "auto");
             let _ = init.set_option("tone-mapping", "bt.2390");
             let _ = init.set_option("gamut-mapping-mode", "perceptual");
-            #[cfg(not(target_os = "android"))]
-            {
-                let _ = init.set_option("deband", "yes");
-                let _ = init.set_option("deband-iterations", "1");
-                let _ = init.set_option("deband-threshold", "35");
-                let _ = init.set_option("deband-range", "16");
-                let _ = init.set_option("deband-grain", "0");
-            }
-            #[cfg(target_os = "android")]
-            {
-                // GLES 3.0 has no compute shaders; static HDR metadata avoids stalls on Tegra X1.
-                let _ = init.set_option("hdr-compute-peak", "no");
-                // AAudio / AudioTrack with multichannel PCM works reliably for E-AC3/Atmos/DTS
-                // across all TVs and AVRs without stalling on unsupported HDMI bitstream formats.
-                let _ = init.set_option("ao", "aaudio,audiotrack,opensles");
-                let _ = init.set_option("audio-channels", "auto-safe");
-                // FFmpeg's mbedtls on Android has no single PEM CA bundle; without this, HTTPS
-                // Stremio/debrid streams fail TLS verification.
-                let _ = init.set_option("tls-verify", "no");
-            }
             // Never block the GUI thread inside `render` waiting for the frame's display time.
             init.set_option("video-timing-offset", "0")?;
             init.set_option("keep-open", "yes")?;
@@ -137,7 +135,47 @@ impl EmbeddedPlayer {
             repaint: Arc::new(repaint),
             live: AtomicBool::new(false),
             last_error: Mutex::new(None),
+            #[cfg(target_os = "android")]
+            pending_android_play: Mutex::new(None),
         })
+    }
+
+    #[cfg(target_os = "android")]
+    pub fn attach_android_surface(&self, wid: i64) {
+        if let Err(err) = self.mpv.set_property("wid", wid) {
+            log::error!("[PLAYER] Failed to set Android wid: {err}");
+            return;
+        }
+        if let Err(err) = self.mpv.set_property("vo", "gpu-next") {
+            log::warn!("[PLAYER] vo=gpu-next failed ({err}), falling back to vo=gpu");
+            let _ = self.mpv.set_property("vo", "gpu");
+        }
+        if let Some(req) = self.pending_android_play.lock().unwrap().take() {
+            self.play(&req);
+        }
+    }
+
+    #[cfg(target_os = "android")]
+    pub fn resize_android_surface(&self, width: i32, height: i32) {
+        if width > 0 && height > 0 {
+            let size = format!("{width}x{height}");
+            let _ = self.mpv.set_property("android-surface-size", size.as_str());
+        }
+    }
+
+    #[cfg(target_os = "android")]
+    pub fn detach_android_surface(&self) {
+        let _ = self.mpv.set_property("vo", "null");
+        let _ = self.mpv.set_property("wid", 0i64);
+    }
+
+    #[cfg(target_os = "android")]
+    pub fn play_on_android_surface(&self, request: &PlayRequest) {
+        if crate::android::current_video_surface_wid() != 0 {
+            self.play(request);
+        } else {
+            *self.pending_android_play.lock().unwrap() = Some(request.clone());
+        }
     }
 
     pub fn gl_ready(&self) -> bool {

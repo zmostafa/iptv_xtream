@@ -30,12 +30,18 @@ fn request_json(request: &PlayRequest) -> String {
         .iter()
         .enumerate()
         .map(|(i, item)| {
+            let headers: serde_json::Map<String, serde_json::Value> = item
+                .headers
+                .iter()
+                .map(|(k, v)| (k.clone(), serde_json::Value::String(v.clone())))
+                .collect();
             serde_json::json!({
                 "url": item.url,
                 "title": item.title,
                 "subtitle": request.episode_label(i as i64),
                 "resume": item.resume,
                 "thumbnail": image(&item.thumbnail, crate::ui::ImageSize::Thumb),
+                "headers": headers,
             })
         })
         .collect();
