@@ -82,6 +82,17 @@ fn setup_arabic_fallback_font(data_dir: &std::path::Path) {
         paths.push(std::path::PathBuf::from("/system/fonts/NotoNaskhArabic-Regular.ttf"));
     }
 
+    for extra in [
+        "/system/fonts/NotoColorEmoji.ttf",
+        "/system/fonts/NotoSansSymbols-Regular-Subsetted.ttf",
+        "/system/fonts/NotoSansSymbols-Regular-Subsetted2.ttf",
+    ] {
+        let p = std::path::PathBuf::from(extra);
+        if p.is_file() {
+            paths.push(p);
+        }
+    }
+
     if let Ok(joined) = std::env::join_paths(&paths) {
         // SAFETY: called once at startup on the main thread before Slint or worker threads spawn.
         unsafe { std::env::set_var("SLINT_FONT_PATH", joined) };

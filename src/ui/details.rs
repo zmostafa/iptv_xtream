@@ -1203,7 +1203,20 @@ impl App {
                     return;
                 }
                 match result {
-                    Ok(streams) => app.add_streams(&rows_model, &name, &title, streams),
+                    Ok(streams) => {
+                        let had_rows = rows_model.row_count() > 0;
+                        app.add_streams(&rows_model, &name, &title, streams);
+                        #[cfg(target_os = "android")]
+                        if !had_rows && rows_model.row_count() > 0 {
+                            let weak = app.ui.clone();
+                            let _ = slint::invoke_from_event_loop(move || {
+                                if let Some(ui) = weak.upgrade() {
+                                    // Focus the first source row directly instead of leaving focus on the close button.
+                                    super::spatial_focus::move_focus(ui.window(), 0, 1);
+                                }
+                            });
+                        }
+                    }
                     Err(err) => log::warn!("[STREMIO] {name} streams: {err}"),
                 }
                 pending.set(pending.get() - 1);
