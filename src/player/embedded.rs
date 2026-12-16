@@ -72,7 +72,9 @@ impl EmbeddedPlayer {
                 // + zero-copy MediaCodec once the Surface is attached (starts as vo=null until then).
                 init.set_option("vo", "null")?;
                 let _ = init.set_option("gpu-context", "android");
-                init.set_option("hwdec", "mediacodec,mediacodec-copy")?;
+                // vo=gpu-next (libplacebo) requires CPU-accessible MediaCodec frames (mediacodec-copy);
+                // raw `mediacodec` SurfaceTexture frames are only for vo=mediacodec_embed and render purple in gpu-next.
+                init.set_option("hwdec", "mediacodec-copy")?;
                 let _ = init.set_option("target-colorspace-hint", "yes");
                 let _ = init.set_option("hdr-compute-peak", "no");
                 let _ = init.set_option("ao", "aaudio,audiotrack,opensles");
