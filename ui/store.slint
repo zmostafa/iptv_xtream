@@ -36,6 +36,11 @@ export global Store {
     in property <image> hero-backdrop;
     in property <image> hero-logo;
     in property <string> hero-plot;
+    in property <int> hero-count;
+    in property <int> hero-index;
+    callback hero-prev();
+    callback hero-next();
+    callback hero-select(int);
     in property <[Shelf]> discover-shelves;
     in property <bool> discover-empty;
 

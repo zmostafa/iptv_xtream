@@ -108,6 +108,9 @@ fn wire(app: &Rc<App>, ui: &AppWindow) {
     on!(on_diagnostics_clear, |app| app.diagnostics_clear());
     on!(on_continue_offline, |app| app.navigate(Page::Discover));
     on!(on_open_card, |app, card| app.open_card(&card));
+    on!(on_hero_prev, |app| app.hero_step(-1));
+    on!(on_hero_next, |app| app.hero_step(1));
+    on!(on_hero_select, |app, index| app.hero_select(index.max(0) as usize));
     on!(on_remove_continue_watching, |app, card| app.remove_continue_watching(&card));
 
     on!(on_category_filter_edited, |app, text| app.filter_categories(&text));

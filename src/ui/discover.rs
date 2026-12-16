@@ -428,14 +428,14 @@ impl App {
                         movies.push(item);
                     }
                 }
-                let mut pool = Vec::with_capacity(20);
+                let mut pool = Vec::with_capacity(10);
                 let (mut mi, mut si) = (0, 0);
-                while pool.len() < 20 && (mi < movies.len() || si < series.len()) {
+                while pool.len() < 10 && (mi < movies.len() || si < series.len()) {
                     if mi < movies.len() {
                         pool.push(movies[mi].clone());
                         mi += 1;
                     }
-                    if pool.len() < 20 && si < series.len() {
+                    if pool.len() < 10 && si < series.len() {
                         pool.push(series[si].clone());
                         si += 1;
                     }
@@ -514,7 +514,41 @@ impl App {
                 }
             });
         }
+        let (count, index) = {
+            let cache = self.discover.borrow();
+            (cache.stremio_heroes.len(), cache.hero_index)
+        };
+        store.set_hero_count(count as i32);
+        store.set_hero_index(index as i32);
         store.set_has_hero(true);
+    }
+
+    pub fn hero_step(&self, delta: isize) {
+        let next = {
+            let mut cache = self.discover.borrow_mut();
+            let len = cache.stremio_heroes.len();
+            if len < 2 {
+                return;
+            }
+            let next_idx = (cache.hero_index as isize + delta).rem_euclid(len as isize) as usize;
+            cache.hero_index = next_idx;
+            cache.hero_rotated_at = Some(std::time::Instant::now());
+            cache.stremio_heroes[next_idx].clone()
+        };
+        self.apply_stremio_hero(&next);
+    }
+
+    pub fn hero_select(&self, index: usize) {
+        let next = {
+            let mut cache = self.discover.borrow_mut();
+            if index >= cache.stremio_heroes.len() {
+                return;
+            }
+            cache.hero_index = index;
+            cache.hero_rotated_at = Some(std::time::Instant::now());
+            cache.stremio_heroes[index].clone()
+        };
+        self.apply_stremio_hero(&next);
     }
 
     /// Rotates the Discover featured hero to a new movie/series recommendation every 2 minutes.
