@@ -197,6 +197,27 @@ export component PlayerPage inherits Rectangle {
         wrap: word-wrap;
     }
 
+    // Crisp subtitle caption rendered over the native HDR SurfaceView when mediacodec_embed is active.
+    if Store.player-sub-text != "" && Store.player-error == "": Rectangle {
+        x: (parent.width - self.width) / 2;
+        y: (root.controls-visible ? parent.height - 134px : parent.height - 44px) - self.height;
+        width: min(parent.width - 120px, sub-label.preferred-width + 32px);
+        height: sub-label.preferred-height + 16px;
+        border-radius: 8px;
+        background: #000000b8;
+        sub-label := Text {
+            x: 16px;
+            y: 8px;
+            width: parent.width - 32px;
+            text: Store.player-sub-text;
+            color: #ffffff;
+            font-size: 26px;
+            font-weight: 600;
+            horizontal-alignment: center;
+            wrap: word-wrap;
+        }
+    }
+
     focus := FocusScope {
         init => {
             self.focus();

@@ -68,13 +68,13 @@ impl EmbeddedPlayer {
         let mpv = Mpv::with_initializer(|init| {
             #[cfg(target_os = "android")]
             {
-                // Android renders directly to a native HDR SurfaceView behind Slint via vo=gpu-next
-                // + zero-copy MediaCodec once the Surface is attached (starts as vo=null until then).
+                // Android renders directly to a native HDR SurfaceView behind Slint via
+                // vo=mediacodec_embed (true zero-copy hardware HDR10 / HLG / Dolby Vision output
+                // with native BT.2020 PQ dataspace to SurfaceFlinger), falling back to vo=gpu-next
+                // for codecs MediaCodec cannot directly surface-render.
                 init.set_option("vo", "null")?;
                 let _ = init.set_option("gpu-context", "android");
-                // vo=gpu-next (libplacebo) requires CPU-accessible MediaCodec frames (mediacodec-copy);
-                // raw `mediacodec` SurfaceTexture frames are only for vo=mediacodec_embed and render purple in gpu-next.
-                init.set_option("hwdec", "mediacodec-copy")?;
+                init.set_option("hwdec", "mediacodec,mediacodec-copy")?;
                 let _ = init.set_option("target-colorspace-hint", "yes");
                 let _ = init.set_option("hdr-compute-peak", "no");
                 let _ = init.set_option("ao", "aaudio,audiotrack,opensles");
@@ -148,13 +148,26 @@ impl EmbeddedPlayer {
             log::error!("[PLAYER] Failed to set Android wid: {err}");
             return;
         }
-        if let Err(err) = self.mpv.set_property("vo", "gpu-next") {
-            log::warn!("[PLAYER] vo=gpu-next failed ({err}), falling back to vo=gpu");
+        if let Err(err) = self.mpv.set_property("vo", "mediacodec_embed,gpu-next") {
+            log::warn!("[PLAYER] vo=mediacodec_embed,gpu-next failed ({err}), falling back to vo=gpu");
             let _ = self.mpv.set_property("vo", "gpu");
         }
         if let Some(req) = self.pending_android_play.lock().unwrap().take() {
             self.play(&req);
         }
+    }
+
+    /// Returns the active subtitle text when `vo=mediacodec_embed` is in use (since hardware
+    /// surface pass-through bypasses mpv's GL OSD/libass pass, Slint renders the caption on top).
+    pub fn subtitle_text(&self) -> String {
+        #[cfg(target_os = "android")]
+        {
+            let vo = self.mpv.get_property::<String>("current-vo").unwrap_or_default();
+            if vo == "mediacodec_embed" {
+                return self.mpv.get_property::<String>("sub-text").unwrap_or_default();
+            }
+        }
+        String::new()
     }
 
     #[cfg(target_os = "android")]

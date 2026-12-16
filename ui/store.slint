@@ -251,6 +251,8 @@ export global Store {
     in property <string> player-position-text;
     in property <string> player-duration-text;
     in property <string> player-error;
+    // Subtitle caption rendered by Slint when Android hardware surface pass-through (`mediacodec_embed`) is active.
+    in property <string> player-sub-text;
     // Multi-view: one name per tile (empty when off), and the tile whose sound plays.
     in property <[string]> player-multiview-names;
     in property <int> player-multiview-audio;

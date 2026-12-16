@@ -1,7 +1,9 @@
 package com.ziadmostafa.xtream;
 
 import android.app.Activity;
+import android.content.pm.ActivityInfo;
 import android.graphics.PixelFormat;
+import android.os.Build;
 import android.view.Surface;
 import android.view.SurfaceHolder;
 import android.view.SurfaceView;
@@ -74,6 +76,11 @@ public final class VideoSurface {
 
     public static void setVisible(final Activity activity, final boolean visible) {
         activity.runOnUiThread(() -> {
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+                activity.getWindow().setColorMode(
+                    visible ? ActivityInfo.COLOR_MODE_HDR : ActivityInfo.COLOR_MODE_DEFAULT
+                );
+            }
             if (surfaceView != null) {
                 surfaceView.setVisibility(visible ? View.VISIBLE : View.GONE);
             }

@@ -98,6 +98,26 @@ fn setup_arabic_fallback_font(data_dir: &std::path::Path) {
         // SAFETY: called once at startup on the main thread before Slint or worker threads spawn.
         unsafe { std::env::set_var("SLINT_FONT_PATH", joined) };
     }
+
+    // Give libass/fontconfig a valid config and writable cache directory so libmpv doesn't stall
+    // or log "Fontconfig error: Cannot load default config file / No writable cache directories".
+    let fc_dir = data_dir.join("fontconfig");
+    let fc_cache = fc_dir.join("cache");
+    let _ = std::fs::create_dir_all(&fc_cache);
+    let fc_conf = fc_dir.join("fonts.conf");
+    if !fc_conf.is_file() {
+        let conf = format!(
+            "<?xml version=\"1.0\"?>\n<!DOCTYPE fontconfig SYSTEM \"urn:fontconfig:fonts.dtd\">\n<fontconfig>\n  <dir>/system/fonts</dir>\n  <dir>{}</dir>\n  <cachedir>{}</cachedir>\n</fontconfig>\n",
+            fonts_dir.display(),
+            fc_cache.display(),
+        );
+        let _ = std::fs::write(&fc_conf, conf);
+    }
+    // SAFETY: called once at startup on the main thread before libmpv or worker threads spawn.
+    unsafe {
+        std::env::set_var("FONTCONFIG_FILE", &fc_conf);
+        std::env::set_var("XDG_CACHE_HOME", &fc_dir);
+    }
 }
 
 /// Hands rustls-platform-verifier the JVM and the activity, so HTTPS uses Android's trust store.

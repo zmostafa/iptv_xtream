@@ -321,6 +321,7 @@ impl Player {
                 *self.request.borrow_mut() = Some(request);
                 let store = ui.global::<Store>();
                 store.set_player_error("".into());
+                store.set_player_sub_text("".into());
                 store.set_player_buffering(true);
                 ui.window().request_redraw();
                 return Ok(Started::Embedded);
@@ -395,6 +396,10 @@ impl Player {
             store.set_player_duration_text(format_time(status.duration).into());
             store.set_player_has_next(status.playlist_pos + 1 < status.playlist_count);
             store.set_player_has_previous(status.playlist_pos > 0);
+            let sub_text = embedded.player.subtitle_text();
+            if store.get_player_sub_text().as_str() != sub_text {
+                store.set_player_sub_text(sub_text.into());
+            }
 
             // "Up next": the card counts down the last seconds of an episode; mpv starts the next
             // one when this one ends.
