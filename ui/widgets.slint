@@ -178,16 +178,16 @@ export component PosterCard inherits Rectangle {
     property <bool> highlighted: touch.has-hover || scope.has-focus;
 
     frame := Rectangle {
-        y: root.highlighted ? -4px : 0px;
+        y: root.highlighted ? -6px : 0px;
         width: parent.width;
         height: root.landscape ? parent.width * 0.62 : parent.width * 1.5;
-        border-radius: 10px;
+        border-radius: 12px;
         clip: true;
         background: @linear-gradient(160deg, card.tint.with-alpha(0.85) 0%, card.tint.darker(0.6) 100%);
-        drop-shadow-blur: root.highlighted ? 22px : 8px;
-        drop-shadow-color: root.highlighted ? card.tint.with-alpha(0.55) : #00000080;
-        drop-shadow-offset-y: 4px;
-        animate y, drop-shadow-blur { duration: 160ms; easing: ease-out; }
+        drop-shadow-blur: root.highlighted ? 26px : 8px;
+        drop-shadow-color: root.highlighted ? Theme.accent.with-alpha(0.55) : #00000080;
+        drop-shadow-offset-y: root.highlighted ? 6px : 4px;
+        animate y, drop-shadow-blur, drop-shadow-offset-y { duration: 160ms; easing: ease-out; }
 
         // Placeholder until (or unless) artwork loads.
         if card.poster.width == 0: Text {
@@ -248,10 +248,11 @@ export component PosterCard inherits Rectangle {
             }
         }
         Rectangle {
-            border-radius: 10px;
-            border-width: root.highlighted ? 2px : 0px;
-            border-color: scope.has-focus ? white : Theme.accent;
-            background: touch.pressed ? #ffffff20 : transparent;
+            border-radius: 12px;
+            border-width: root.highlighted ? 2px : 1px;
+            border-color: scope.has-focus ? white : (root.highlighted ? Theme.accent : #ffffff18);
+            background: touch.pressed ? #ffffff24
+                : root.highlighted ? @linear-gradient(180deg, #ffffff18 0%, transparent 38%) : transparent;
         }
     }
     Text {

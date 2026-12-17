@@ -91,13 +91,31 @@ component NavItem inherits Rectangle {
 component Sidebar inherits Rectangle {
     in property <bool> floating: false;
     property <bool> rail: Theme.compact || Store.android-ui;
-    background: root.floating
-        ? @linear-gradient(90deg, #08090de6 0%, #08090da8 75%, #08090d00 100%)
-        : Theme.sidebar;
+    background: root.floating ? transparent : Theme.sidebar;
+    // Floating frosted-glass pill capsule on Android TV; subtle hairline border on desktop.
+    if root.floating: Rectangle {
+        x: 6px;
+        y: 10px;
+        width: parent.width - 12px;
+        height: parent.height - 20px;
+        border-radius: 18px;
+        background: #0b0e18d4;
+        border-width: 1px;
+        border-color: #ffffff1a;
+        drop-shadow-blur: 24px;
+        drop-shadow-color: #00000090;
+    }
+    if !root.floating: Rectangle {
+        x: parent.width - 1px;
+        y: 0;
+        width: 1px;
+        height: parent.height;
+        background: #ffffff12;
+    }
     VerticalLayout {
-        padding: root.rail ? 10px : 16px;
-        padding-top: Store.android-ui ? 14px : 20px;
-        padding-bottom: Store.android-ui ? 14px : 16px;
+        padding: root.rail ? 12px : 16px;
+        padding-top: Store.android-ui ? 20px : 20px;
+        padding-bottom: Store.android-ui ? 20px : 16px;
         spacing: Store.android-ui ? 4px : (root.rail ? 6px : 4px);
         HorizontalLayout {
             padding-bottom: Store.android-ui ? 12px : 18px;
