@@ -372,6 +372,32 @@ fn best_matching<'a>(
     best
 }
 
+/// When moving vertically (`dx == 0, dy != 0`) into a different horizontal shelf (`Flickable` nested
+/// inside the page's vertical `Flickable`), snap focus to the first (leftmost) card of that row
+/// instead of keeping the previous row's horizontal column.
+fn snap_to_shelf_start<'a>(
+    cur: &Candidate,
+    best: &'a Candidate,
+    candidates: &'a [Candidate],
+    dx: i32,
+    dy: i32,
+) -> &'a Candidate {
+    if dx != 0 || dy == 0 || best.flickables.len() < 2 {
+        return best;
+    }
+    let Some(target_shelf) = best.flickables.last() else {
+        return best;
+    };
+    if cur.flickables.last().is_some_and(|s| s == target_shelf) {
+        return best;
+    }
+    candidates
+        .iter()
+        .filter(|c| c.zone == best.zone && c.flickables.last().is_some_and(|s| s == target_shelf))
+        .min_by(|a, b| a.x.total_cmp(&b.x))
+        .unwrap_or(best)
+}
+
 fn pick_in_direction<'a>(
     cur: &Candidate,
     candidates: &'a [Candidate],
@@ -393,13 +419,13 @@ fn pick_in_direction<'a>(
         if let Some((best, score)) = best_matching(cur, candidates, dx, dy, |c| {
             c.zone == cur.zone && shares_flickable(cur, c, flick) && same_row(c)
         }) {
-            return Some((best, "same-flickable", score));
+            return Some((snap_to_shelf_start(cur, best, candidates, dx, dy), "same-flickable", score));
         }
     }
 
     // 2. Stay in the same zone (Sidebar / TopBar / Content).
     if let Some((best, score)) = best_matching(cur, candidates, dx, dy, |c| c.zone == cur.zone && same_row(c)) {
-        return Some((best, "same-zone", score));
+        return Some((snap_to_shelf_start(cur, best, candidates, dx, dy), "same-zone", score));
     }
 
     // 3. Controlled cross-zone transitions (only to visible on-screen items):
