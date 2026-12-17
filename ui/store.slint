@@ -268,6 +268,7 @@ export global Store {
     callback player-cycle-subtitles();
     in property <string> player-tracks-kind;
     in property <[TrackOption]> player-tracks;
+    in-out property <int> player-osd-poke: 0;
     callback player-open-tracks(string);
     callback player-select-track(int);
     callback player-close-tracks();

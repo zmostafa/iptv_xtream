@@ -308,6 +308,7 @@ impl Player {
                 embedded.active.set(true);
                 #[cfg(target_os = "android")]
                 {
+                    crate::android::set_player_active(true);
                     if let Err(err) = crate::android::set_screen_awake(true) {
                         log::warn!("[PLAYER] could not keep the screen on: {err}");
                     }
@@ -348,6 +349,7 @@ impl Player {
                 embedded.player.stop();
                 #[cfg(target_os = "android")]
                 {
+                    crate::android::set_player_active(false);
                     let _ = crate::android::set_video_surface_visible(false);
                     if let Err(err) = crate::android::set_screen_awake(false) {
                         log::warn!("[PLAYER] could not let the screen sleep: {err}");

@@ -186,4 +186,78 @@ fn wire(app: &Rc<App>, ui: &AppWindow) {
         app.ui().global::<Store>().set_player_tracks_kind("".into());
     });
     on!(on_player_toggle_fullscreen, |app| app.toggle_fullscreen());
+
+    #[cfg(target_os = "android")]
+    {
+        let weak = ui.as_weak();
+        crate::android::set_media_key_callback(std::sync::Arc::new(move |key_code| {
+            let weak = weak.clone();
+            let _ = slint::invoke_from_event_loop(move || {
+                let Some(ui) = weak.upgrade() else { return };
+                let store = ui.global::<Store>();
+                let poke = || {
+                    store.set_player_osd_poke(store.get_player_osd_poke().wrapping_add(1));
+                };
+                match key_code {
+                    // KEYCODE_MEDIA_PLAY_PAUSE
+                    85 => {
+                        store.invoke_player_toggle_pause();
+                        poke();
+                    }
+                    // KEYCODE_MEDIA_PLAY
+                    126 => {
+                        if store.get_player_paused() {
+                            store.invoke_player_toggle_pause();
+                        }
+                        poke();
+                    }
+                    // KEYCODE_MEDIA_PAUSE
+                    127 => {
+                        if !store.get_player_paused() {
+                            store.invoke_player_toggle_pause();
+                        }
+                        poke();
+                    }
+                    // KEYCODE_MEDIA_FAST_FORWARD
+                    90 => {
+                        store.invoke_player_seek_relative(30.0);
+                        poke();
+                    }
+                    // KEYCODE_MEDIA_REWIND
+                    89 => {
+                        store.invoke_player_seek_relative(-10.0);
+                        poke();
+                    }
+                    // KEYCODE_MEDIA_NEXT
+                    87 => {
+                        store.invoke_player_next();
+                        poke();
+                    }
+                    // KEYCODE_MEDIA_PREVIOUS
+                    88 => {
+                        store.invoke_player_previous();
+                        poke();
+                    }
+                    // KEYCODE_MEDIA_STOP
+                    86 => {
+                        store.invoke_back();
+                    }
+                    // KEYCODE_CAPTIONS
+                    175 => {
+                        if store.get_player_tracks_kind() == "sub" {
+                            store.invoke_player_close_tracks();
+                        } else {
+                            store.invoke_player_open_tracks("sub".into());
+                        }
+                        poke();
+                    }
+                    // KEYCODE_MENU (82) / KEYCODE_INFO (165)
+                    82 | 165 => {
+                        poke();
+                    }
+                    _ => {}
+                }
+            });
+        }));
+    }
 }

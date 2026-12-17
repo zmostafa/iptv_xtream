@@ -9,10 +9,17 @@ export component PlayerPage inherits Rectangle {
     background: Store.android-ui ? transparent : black;
     property <bool> controls-visible: false;
     property <bool> seeking;
-    // Active button index in the TV OSD bar (-1 = quick-seek mode, 0..8 = Back, Prev, -10s, Play/Pause, +30s, Next, Subtitles, Audio, Mute).
+    // Active button index in the TV OSD bar (-1 = hidden/inactive, 0..8 = Back, Prev, -10s, Play/Pause, +30s, Next, Subtitles, Audio, Mute).
     property <int> osd-focus: -1;
     // Focused row index when the Subtitles or Audio track picker is open.
     property <int> track-focus: 0;
+    property <int> osd-poke-watch: Store.player-osd-poke;
+    changed osd-poke-watch => {
+        if (root.osd-focus < 0) {
+            root.osd-focus = 3;
+        }
+        root.poke();
+    }
 
     function poke() {
         root.controls-visible = true;
@@ -295,9 +302,9 @@ export component PlayerPage inherits Rectangle {
         }
         key-pressed(event) => {
             let was-visible = root.controls-visible;
-            root.poke();
-            // When the Subtitles or Audio track picker is open, D-pad navigates the track list.
+            // When the Subtitles or Audio track picker is open, D-pad navigates the track list and Back closes it.
             if (Store.player-tracks-kind != "") {
+                root.poke();
                 if (event.text == Key.UpArrow) {
                     if (root.track-focus > 0) {
                         root.track-focus -= 1;
@@ -318,14 +325,30 @@ export component PlayerPage inherits Rectangle {
                     }
                     return accept;
                 }
-                if (event.text == Key.Escape || event.text == Key.LeftArrow) {
+                if (event.text == Key.Back || event.text == Key.Escape || event.text == Key.LeftArrow) {
                     Store.player-close-tracks();
                     return accept;
                 }
                 return accept;
             }
-            // Space, or Select on a TV remote.
+            // Back / Escape: on Android TV, first press hides the OSD cleanly; second press exits the player.
+            if (event.text == Key.Back || event.text == Key.Escape) {
+                if (Store.android-ui && was-visible) {
+                    root.controls-visible = false;
+                    root.osd-focus = -1;
+                    hide-timer.running = false;
+                    return accept;
+                }
+                if (Store.fullscreen) {
+                    Store.player-toggle-fullscreen();
+                } else {
+                    Store.back();
+                }
+                return accept;
+            }
+            // Space, or Select/OK on a TV remote.
             if (event.text == " " || event.text == Key.Return) {
+                root.poke();
                 if (Store.android-ui) {
                     if (!was-visible || root.osd-focus < 0) {
                         root.osd-focus = 3;
@@ -339,29 +362,72 @@ export component PlayerPage inherits Rectangle {
                 return accept;
             }
             if (event.text == Key.LeftArrow) {
-                if (Store.android-ui && was-visible && root.osd-focus >= 0) {
-                    root.step-osd(-1);
+                root.poke();
+                if (Store.android-ui) {
+                    if (was-visible) {
+                        if (root.osd-focus < 0) {
+                            root.osd-focus = 3;
+                        }
+                        root.step-osd(-1);
+                    } else {
+                        Store.player-seek-relative(-10);
+                        root.osd-focus = root.button-visible(2) ? 2 : 3;
+                    }
                 } else {
                     Store.player-seek-relative(-10);
                 }
                 return accept;
             }
             if (event.text == Key.RightArrow) {
-                if (Store.android-ui && was-visible && root.osd-focus >= 0) {
-                    root.step-osd(1);
+                root.poke();
+                if (Store.android-ui) {
+                    if (was-visible) {
+                        if (root.osd-focus < 0) {
+                            root.osd-focus = 3;
+                        }
+                        root.step-osd(1);
+                    } else {
+                        Store.player-seek-relative(30);
+                        root.osd-focus = root.button-visible(4) ? 4 : 3;
+                    }
                 } else {
                     Store.player-seek-relative(30);
                 }
                 return accept;
             }
             if (event.text == Key.UpArrow) {
-                Store.player-set-volume(min(130, Store.player-volume + 5));
+                root.poke();
+                if (Store.android-ui) {
+                    if (!was-visible) {
+                        root.osd-focus = 3;
+                    } else {
+                        root.osd-focus = 0;
+                    }
+                } else {
+                    Store.player-set-volume(min(130, Store.player-volume + 5));
+                }
                 return accept;
             }
             if (event.text == Key.DownArrow) {
-                Store.player-set-volume(max(0, Store.player-volume - 5));
+                if (Store.android-ui) {
+                    if (!was-visible) {
+                        root.osd-focus = 3;
+                        root.poke();
+                    } else if (root.osd-focus == 0) {
+                        root.osd-focus = 3;
+                        root.poke();
+                    } else {
+                        root.controls-visible = false;
+                        root.osd-focus = -1;
+                        hide-timer.running = false;
+                    }
+                } else {
+                    root.poke();
+                    Store.player-set-volume(max(0, Store.player-volume - 5));
+                }
                 return accept;
             }
+            root.poke();
             if (event.text == "f" || event.text == "F") {
                 Store.player-toggle-fullscreen();
                 return accept;
@@ -372,14 +438,6 @@ export component PlayerPage inherits Rectangle {
             }
             if (event.text == "n" || event.text == "N") {
                 Store.player-next();
-                return accept;
-            }
-            if (event.text == Key.Escape) {
-                if (Store.fullscreen) {
-                    Store.player-toggle-fullscreen();
-                } else {
-                    Store.back();
-                }
                 return accept;
             }
             reject

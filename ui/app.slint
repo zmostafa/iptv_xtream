@@ -276,6 +276,10 @@ export component AppWindow inherits Window {
                 return accept;
             }
             if event.text == Key.Back || event.text == Key.Escape {
+                if Store.player-tracks-kind != "" {
+                    Store.player-close-tracks();
+                    return accept;
+                }
                 if Store.sources-visible {
                     Store.close-sources();
                     return accept;

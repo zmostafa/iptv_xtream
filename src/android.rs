@@ -415,3 +415,39 @@ pub unsafe extern "system" fn Java_com_ziadmostafa_xtream_VideoSurface_onSurface
         ((*(*env)).v1_2.DeleteGlobalRef)(env, old as usize as jni::sys::jobject);
     }
 }
+
+static PLAYER_ACTIVE: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+static MEDIA_KEY_CB: std::sync::Mutex<Option<std::sync::Arc<dyn Fn(i32) + Send + Sync>>> =
+    std::sync::Mutex::new(None);
+
+pub fn set_player_active(active: bool) {
+    PLAYER_ACTIVE.store(active, std::sync::atomic::Ordering::Release);
+}
+
+pub fn set_media_key_callback(cb: std::sync::Arc<dyn Fn(i32) + Send + Sync>) {
+    *MEDIA_KEY_CB.lock().unwrap() = Some(cb);
+}
+
+#[no_mangle]
+pub unsafe extern "system" fn Java_com_ziadmostafa_xtream_MainActivity_isPlayerActive(
+    _env: *mut jni::sys::JNIEnv,
+    _class: jni::sys::jclass,
+) -> jni::sys::jboolean {
+    PLAYER_ACTIVE.load(std::sync::atomic::Ordering::Acquire)
+}
+
+#[no_mangle]
+pub unsafe extern "system" fn Java_com_ziadmostafa_xtream_MainActivity_onMediaKey(
+    _env: *mut jni::sys::JNIEnv,
+    _class: jni::sys::jclass,
+    key_code: jni::sys::jint,
+) -> jni::sys::jboolean {
+    if !PLAYER_ACTIVE.load(std::sync::atomic::Ordering::Acquire) {
+        return false;
+    }
+    if let Some(cb) = MEDIA_KEY_CB.lock().unwrap().clone() {
+        cb(key_code);
+        return true;
+    }
+    false
+}
