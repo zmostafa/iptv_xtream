@@ -9,6 +9,27 @@ export component PlayerPage inherits Rectangle {
     background: Store.android-ui ? transparent : black;
     property <bool> controls-visible: false;
     property <bool> seeking;
+    property <bool> pause-screen-visible: false;
+    property <bool> paused-watch: Store.player-paused;
+    changed paused-watch => {
+        if (Store.player-paused && Store.player-loaded && Store.player-error == "") {
+            pause-timer.running = false;
+            pause-timer.running = true;
+        } else {
+            pause-timer.running = false;
+            root.pause-screen-visible = false;
+        }
+    }
+    pause-timer := Timer {
+        interval: 4s;
+        running: false;
+        triggered => {
+            if (Store.player-paused && Store.player-loaded && Store.player-tracks-kind == "" && Store.player-error == "") {
+                root.pause-screen-visible = true;
+            }
+            self.running = false;
+        }
+    }
     // Active button index in the TV OSD bar (-1 = hidden/inactive, 0..8 = Back, Prev, -10s, Play/Pause, +30s, Next, Subtitles, Audio, Mute).
     property <int> osd-focus: -1;
     // Focused row index when the Subtitles or Audio track picker is open.
@@ -348,6 +369,10 @@ export component PlayerPage inherits Rectangle {
             }
             // Space, or Select/OK on a TV remote.
             if (event.text == " " || event.text == Key.Return) {
+                if (!was-visible && Store.player-skip-label != "" && Store.player-up-next == "") {
+                    Store.player-skip-segment();
+                    return accept;
+                }
                 root.poke();
                 if (Store.android-ui) {
                     if (!was-visible || root.osd-focus < 0) {
@@ -777,11 +802,87 @@ export component PlayerPage inherits Rectangle {
     }
 
     // Visual Subtitles / Audio track picker overlay (D-pad Up/Down/Select/Back + touch/click).
+    // Cinema-style Pause Screen overlay (fades in after 4s paused with logo/title, episode, and synopsis).
+    Rectangle {
+        width: 100%;
+        height: 100%;
+        opacity: (root.pause-screen-visible && Store.player-paused && Store.player-tracks-kind == "") ? 1 : 0;
+        animate opacity { duration: 450ms; easing: ease-out; }
+        background: @linear-gradient(90deg, #000000e6 0%, #00000099 48%, transparent 100%);
+        VerticalLayout {
+            x: 64px;
+            y: (parent.height - self.preferred-height) / 2 - 20px;
+            width: min(parent.width * 0.58, 560px);
+            spacing: 10px;
+            if Store.player-logo.width > 0: Image {
+                source: Store.player-logo;
+                height: 76px;
+                image-fit: contain;
+                horizontal-alignment: left;
+            }
+            if Store.player-logo.width == 0: Text {
+                text: Store.player-title;
+                color: white;
+                font-size: 32px;
+                font-weight: 800;
+                wrap: word-wrap;
+            }
+            if Store.player-episode != "" || Store.player-subtitle != "": Text {
+                text: Store.player-episode != "" && Store.player-subtitle != ""
+                    ? Store.player-episode + " · " + Store.player-subtitle
+                    : Store.player-episode != "" ? Store.player-episode : Store.player-subtitle;
+                color: #ffffffc8;
+                font-size: 16px;
+                font-weight: 600;
+                overflow: elide;
+            }
+            if Store.player-plot != "": Text {
+                text: Store.player-plot;
+                color: #ffffffb0;
+                font-size: 14px;
+                wrap: word-wrap;
+                overflow: elide;
+                max-height: 82px;
+            }
+        }
+    }
+
+    // Floating chapter-based Skip Intro / Recap / Credits pill.
+    if Store.player-skip-label != "" && Store.player-up-next == "" && Store.player-tracks-kind == "": Rectangle {
+        x: parent.width - self.width - 36px;
+        y: (root.controls-visible ? parent.height - 146px : parent.height - 56px) - self.height;
+        width: skip-row.preferred-width + 32px;
+        height: 40px;
+        border-radius: 20px;
+        background: #0d101ae0;
+        border-width: 1.5px;
+        border-color: #ffffffc0;
+        skip-row := HorizontalLayout {
+            padding-left: 16px;
+            padding-right: 16px;
+            spacing: 8px;
+            alignment: center;
+            Text {
+                text: Store.player-skip-label;
+                color: white;
+                font-size: 14px;
+                font-weight: 700;
+                vertical-alignment: center;
+            }
+        }
+        TouchArea {
+            mouse-cursor: pointer;
+            clicked => {
+                Store.player-skip-segment();
+            }
+        }
+    }
+
     if Store.player-tracks-kind != "": Rectangle {
         x: parent.width - self.width - 36px;
         y: 72px;
         width: min(parent.width * 0.42, 420px);
-        height: min(parent.height - 190px, max(120px, Store.player-tracks.length * 46px + 68px));
+        height: min(parent.height - 190px, max(168px, Store.player-tracks.length * 46px + 124px));
         border-radius: 14px;
         background: #0d101ae8;
         border-width: 1px;
@@ -806,14 +907,122 @@ export component PlayerPage inherits Rectangle {
                     }
                 }
             }
+            // Live Audio DSP toggles (Night Mode + Dialogue Boost) inside Audio Tracks picker.
+            if Store.player-tracks-kind == "audio": HorizontalLayout {
+                spacing: 8px;
+                Rectangle {
+                    horizontal-stretch: 1;
+                    height: 34px;
+                    border-radius: 8px;
+                    background: Store.player-night-mode ? Theme.accent : #ffffff14;
+                    Text {
+                        text: Store.player-night-mode ? "Night Mode: On" : "Night Mode";
+                        color: white;
+                        font-size: 12px;
+                        font-weight: 700;
+                        horizontal-alignment: center;
+                        vertical-alignment: center;
+                    }
+                    TouchArea {
+                        mouse-cursor: pointer;
+                        clicked => {
+                            Store.player-toggle-night-mode();
+                        }
+                    }
+                }
+                Rectangle {
+                    horizontal-stretch: 1;
+                    height: 34px;
+                    border-radius: 8px;
+                    background: Store.player-dialogue-boost ? Theme.accent : #ffffff14;
+                    Text {
+                        text: Store.player-dialogue-boost ? "Dialogue+: On" : "Dialogue Boost";
+                        color: white;
+                        font-size: 12px;
+                        font-weight: 700;
+                        horizontal-alignment: center;
+                        vertical-alignment: center;
+                    }
+                    TouchArea {
+                        mouse-cursor: pointer;
+                        clicked => {
+                            Store.player-toggle-dialogue-boost();
+                        }
+                    }
+                }
+            }
+            // Live Subtitle Sync controls inside Subtitles picker.
+            if Store.player-tracks-kind == "sub": HorizontalLayout {
+                spacing: 8px;
+                Rectangle {
+                    width: 68px;
+                    height: 32px;
+                    border-radius: 8px;
+                    background: #ffffff14;
+                    Text {
+                        text: "-0.25s";
+                        color: white;
+                        font-size: 12px;
+                        font-weight: 700;
+                        horizontal-alignment: center;
+                        vertical-alignment: center;
+                    }
+                    TouchArea {
+                        mouse-cursor: pointer;
+                        clicked => {
+                            Store.player-sub-delay(-0.25);
+                        }
+                    }
+                }
+                Rectangle {
+                    horizontal-stretch: 1;
+                    height: 32px;
+                    border-radius: 8px;
+                    background: #ffffff0c;
+                    Text {
+                        text: "Sync: " + Store.player-sub-delay-text;
+                        color: #ffffffd0;
+                        font-size: 12px;
+                        font-weight: 600;
+                        horizontal-alignment: center;
+                        vertical-alignment: center;
+                    }
+                    TouchArea {
+                        mouse-cursor: pointer;
+                        clicked => {
+                            Store.player-sub-delay(0);
+                        }
+                    }
+                }
+                Rectangle {
+                    width: 68px;
+                    height: 32px;
+                    border-radius: 8px;
+                    background: #ffffff14;
+                    Text {
+                        text: "+0.25s";
+                        color: white;
+                        font-size: 12px;
+                        font-weight: 700;
+                        horizontal-alignment: center;
+                        vertical-alignment: center;
+                    }
+                    TouchArea {
+                        mouse-cursor: pointer;
+                        clicked => {
+                            Store.player-sub-delay(0.25);
+                        }
+                    }
+                }
+            }
             if Store.player-tracks.length == 0: Text {
                 text: "No tracks available";
                 color: #ffffff80;
                 font-size: 14px;
             }
             if Store.player-tracks.length > 0: Flickable {
-                viewport-height: Store.player-tracks.length * 46px;
-                viewport-y: min(0px, max(-(Store.player-tracks.length * 46px - self.height), -(root.track-focus * 46px - self.height / 2 + 23px)));
+                content-height: Store.player-tracks.length * 46px;
+                content-y: min(0px, max(-(Store.player-tracks.length * 46px - self.height), -(root.track-focus * 46px - self.height / 2 + 23px)));
                 for track[i] in Store.player-tracks: Rectangle {
                     y: i * 46px;
                     width: parent.width;

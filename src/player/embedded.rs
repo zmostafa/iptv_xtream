@@ -133,6 +133,7 @@ impl EmbeddedPlayer {
             let _ = init.set_option("sub-shadow-offset", 1.5f64);
             let _ = init.set_option("sub-shadow-color", "#90000000");
             let _ = init.set_option("sub-margin-y", 36i64);
+            let _ = init.set_option("image-subs-hdr-peak", "sdr");
             Ok(())
         })
         .map_err(|e| format!("Failed to start libmpv: {e}"))?;
@@ -487,6 +488,94 @@ impl EmbeddedPlayer {
         } else {
             let _ = self.mpv.set_property(prop, id);
         }
+    }
+
+    pub fn sub_delay(&self) -> f64 {
+        self.mpv.get_property::<f64>("sub-delay").unwrap_or(0.0)
+    }
+
+    pub fn adjust_sub_delay(&self, delta: f64) -> f64 {
+        let next = ((self.sub_delay() + delta) * 100.0).round() / 100.0;
+        let _ = self.mpv.set_property("sub-delay", next);
+        next
+    }
+
+    pub fn reset_sub_delay(&self) {
+        let _ = self.mpv.set_property("sub-delay", 0.0f64);
+    }
+
+    /// Applies Night Mode (dynamic range compression) and Dialogue Boost (center-channel +4dB)
+    /// as a labelled `lavfi` audio filter (`@xtream-sound`) with a safety limiter.
+    pub fn set_audio_filters(&self, night_mode: bool, dialogue_boost: bool) {
+        let _ = self.mpv.command("af", &["remove", "@xtream-sound"]);
+        let mut parts: Vec<String> = Vec::new();
+        if dialogue_boost {
+            let count = self.mpv.get_property::<i64>("audio-params/channel-count").unwrap_or(0);
+            if count >= 3 {
+                // Raise center channel (c2) by +4 dB (~1.585x) while keeping all other channels at unity.
+                let channels: Vec<String> = (0..count)
+                    .map(|i| if i == 2 { "c2=1.585*c2".to_string() } else { format!("c{i}=c{i}") })
+                    .collect();
+                let layout = self
+                    .mpv
+                    .get_property::<String>("audio-params/channels")
+                    .unwrap_or_else(|_| "5.1".to_string());
+                parts.push(format!("pan={layout}|{}", channels.join("|")));
+            }
+        }
+        if night_mode {
+            parts.push("acompressor=threshold=0.063:ratio=6:attack=5:release=300:makeup=4".to_string());
+        }
+        if !parts.is_empty() {
+            parts.push("alimiter=limit=0.891:level=disabled".to_string());
+            let spec = format!("@xtream-sound:lavfi=[{}]", parts.join(","));
+            let _ = self.mpv.command("af", &["pre", spec.as_str()]);
+        }
+    }
+
+    /// Returns skippable chapter segments `(label, start_secs, end_secs)` from `chapter-list`
+    /// matching Intro / Opening, Recap, or Credits / Outro.
+    pub fn skip_segments(&self, duration: f64) -> Vec<(String, f64, f64)> {
+        let count = self.mpv.get_property::<i64>("chapter-list/count").unwrap_or(0);
+        if count <= 0 {
+            return Vec::new();
+        }
+        let mut raw = Vec::with_capacity(count as usize);
+        for i in 0..count {
+            let title = self
+                .mpv
+                .get_property::<String>(&format!("chapter-list/{i}/title"))
+                .unwrap_or_default();
+            let time = self
+                .mpv
+                .get_property::<f64>(&format!("chapter-list/{i}/time"))
+                .unwrap_or(-1.0);
+            if time >= 0.0 {
+                raw.push((title, time));
+            }
+        }
+        let mut out = Vec::new();
+        for idx in 0..raw.len() {
+            let (ref title, start) = raw[idx];
+            let end = raw.get(idx + 1).map(|(_, t)| *t).unwrap_or(duration);
+            if end <= start + 3.0 {
+                continue;
+            }
+            let lower = title.to_lowercase();
+            let label = if lower.contains("recap") || lower.contains("previously") {
+                Some("Skip Recap")
+            } else if lower.contains("intro") || lower.contains("opening") || lower == "op" || lower.starts_with("op ") {
+                Some("Skip Intro")
+            } else if lower.contains("credit") || lower.contains("outro") || lower.contains("ending") || lower == "ed" {
+                Some("Skip Credits")
+            } else {
+                None
+            };
+            if let Some(label) = label {
+                out.push((label.to_string(), start, end));
+            }
+        }
+        out
     }
 
     pub fn status(&self) -> PlaybackStatus {

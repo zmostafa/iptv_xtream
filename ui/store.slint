@@ -269,8 +269,17 @@ export global Store {
     in property <string> player-tracks-kind;
     in property <[TrackOption]> player-tracks;
     in-out property <int> player-osd-poke: 0;
+    in property <string> player-plot;
+    in property <bool> player-night-mode;
+    in property <bool> player-dialogue-boost;
+    in property <string> player-sub-delay-text: "0.00s";
+    in property <string> player-skip-label;
     callback player-open-tracks(string);
     callback player-select-track(int);
     callback player-close-tracks();
+    callback player-toggle-night-mode();
+    callback player-toggle-dialogue-boost();
+    callback player-sub-delay(float);
+    callback player-skip-segment();
     callback player-toggle-fullscreen();
 }

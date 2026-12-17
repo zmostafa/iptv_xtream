@@ -78,6 +78,9 @@ pub struct Player {
     saved_at: Cell<Option<Instant>>,
     reloads: Cell<u32>,
     reload_at: Cell<Option<Instant>>,
+    night_mode: Cell<bool>,
+    dialogue_boost: Cell<bool>,
+    skip_target: Cell<Option<f64>>,
 }
 
 impl Player {
@@ -93,6 +96,9 @@ impl Player {
             saved_at: Cell::new(None),
             reloads: Cell::new(0),
             reload_at: Cell::new(None),
+            night_mode: Cell::new(false),
+            dialogue_boost: Cell::new(false),
+            skip_target: Cell::new(None),
         }
     }
 
@@ -323,7 +329,12 @@ impl Player {
                 let store = ui.global::<Store>();
                 store.set_player_error("".into());
                 store.set_player_sub_text("".into());
+                store.set_player_skip_label("".into());
+                store.set_player_sub_delay_text("0.00s".into());
+                let plot = store.get_details().plot;
+                store.set_player_plot(plot);
                 store.set_player_buffering(true);
+                self.skip_target.set(None);
                 ui.window().request_redraw();
                 return Ok(Started::Embedded);
             }
@@ -401,6 +412,31 @@ impl Player {
             let sub_text = embedded.player.subtitle_text();
             if store.get_player_sub_text().as_str() != sub_text {
                 store.set_player_sub_text(sub_text.into());
+            }
+            // Chapter-based Skip Intro / Recap / Credits offer (deferred while Up Next is visible).
+            let skip_offer = request
+                .as_ref()
+                .filter(|r| !r.live && !r.multiview && status.has_video && status.duration > 0.0 && store.get_player_up_next().is_empty())
+                .and_then(|_| {
+                    embedded
+                        .player
+                        .skip_segments(status.duration)
+                        .into_iter()
+                        .find(|(_, start, end)| status.position >= *start && status.position < *end - 2.0)
+                });
+            match skip_offer {
+                Some((label, _, end)) => {
+                    self.skip_target.set(Some(end));
+                    if store.get_player_skip_label().as_str() != label {
+                        store.set_player_skip_label(label.into());
+                    }
+                }
+                None => {
+                    self.skip_target.set(None);
+                    if !store.get_player_skip_label().is_empty() {
+                        store.set_player_skip_label("".into());
+                    }
+                }
             }
 
             // "Up next": the card counts down the last seconds of an episode; mpv starts the next
@@ -515,6 +551,51 @@ impl Player {
         self.with_embedded(|p| p.select_track(kind, id));
         #[cfg(not(feature = "embedded-player"))]
         let _ = (kind, id);
+    }
+
+    pub fn toggle_night_mode(&self, ui: &AppWindow) {
+        let next = !self.night_mode.get();
+        self.night_mode.set(next);
+        ui.global::<Store>().set_player_night_mode(next);
+        #[cfg(feature = "embedded-player")]
+        self.with_embedded(|p| p.set_audio_filters(next, self.dialogue_boost.get()));
+    }
+
+    pub fn toggle_dialogue_boost(&self, ui: &AppWindow) {
+        let next = !self.dialogue_boost.get();
+        self.dialogue_boost.set(next);
+        ui.global::<Store>().set_player_dialogue_boost(next);
+        #[cfg(feature = "embedded-player")]
+        self.with_embedded(|p| p.set_audio_filters(self.night_mode.get(), next));
+    }
+
+    pub fn adjust_sub_delay(&self, ui: &AppWindow, delta: f64) {
+        #[cfg(feature = "embedded-player")]
+        self.with_embedded(|p| {
+            let val = if delta == 0.0 {
+                p.reset_sub_delay();
+                0.0
+            } else {
+                p.adjust_sub_delay(delta)
+            };
+            let text = if val > 0.005 {
+                format!("+{val:.2}s")
+            } else if val < -0.005 {
+                format!("{val:.2}s")
+            } else {
+                "0.00s".to_string()
+            };
+            ui.global::<Store>().set_player_sub_delay_text(text.into());
+        });
+        #[cfg(not(feature = "embedded-player"))]
+        let _ = (ui, delta);
+    }
+
+    pub fn skip_segment(&self, ui: &AppWindow) {
+        if let Some(end) = self.skip_target.take() {
+            self.seek_to(end);
+            ui.global::<Store>().set_player_skip_label("".into());
+        }
     }
 
     controls! {

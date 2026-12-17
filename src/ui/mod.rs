@@ -185,6 +185,22 @@ fn wire(app: &Rc<App>, ui: &AppWindow) {
     on!(on_player_close_tracks, |app| {
         app.ui().global::<Store>().set_player_tracks_kind("".into());
     });
+    on!(on_player_toggle_night_mode, |app| {
+        let ui = app.ui();
+        app.player.toggle_night_mode(&ui);
+    });
+    on!(on_player_toggle_dialogue_boost, |app| {
+        let ui = app.ui();
+        app.player.toggle_dialogue_boost(&ui);
+    });
+    on!(on_player_sub_delay, |app, delta| {
+        let ui = app.ui();
+        app.player.adjust_sub_delay(&ui, delta as f64);
+    });
+    on!(on_player_skip_segment, |app| {
+        let ui = app.ui();
+        app.player.skip_segment(&ui);
+    });
     on!(on_player_toggle_fullscreen, |app| app.toggle_fullscreen());
 
     #[cfg(target_os = "android")]
