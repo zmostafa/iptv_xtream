@@ -341,7 +341,7 @@ export component ShelfView inherits VerticalLayout {
         SectionTitle {
             text: root.title;
         }
-        IconButton {
+        if !Store.android-ui: IconButton {
             icon: Icons.chevron-left;
             width: 34px;
             height: 34px;
@@ -350,7 +350,7 @@ export component ShelfView inherits VerticalLayout {
                 flick.content-x = min(0px, flick.content-x + flick.width * 0.8);
             }
         }
-        IconButton {
+        if !Store.android-ui: IconButton {
             icon: Icons.chevron-right;
             width: 34px;
             height: 34px;
