@@ -410,6 +410,69 @@ fn pick_in_direction<'a>(
         dx == 0 || (c.cy - cur.cy).abs() <= cur.h.max(c.h).max(120.0)
     };
 
+    // Inside a horizontal shelf (a Flickable nested inside the page's vertical Flickable):
+    // - LEFT / RIGHT stay strictly inside that shelf (RIGHT stops at the end of the row;
+    //   LEFT at the first card exits cleanly to the Sidebar instead of jumping up/down to another row).
+    if dx != 0 && cur.zone == Zone::Content && cur.flickables.len() >= 2 {
+        if let Some(shelf) = cur.flickables.last() {
+            if let Some((best, score)) = best_matching(cur, candidates, dx, dy, |c| {
+                c.zone == cur.zone && shares_flickable(cur, c, shelf)
+            }) {
+                return Some((best, "same-shelf", score));
+            }
+            if dx > 0 {
+                // Reached the rightmost item of this shelf: stay put.
+                return None;
+            }
+            // Reached the leftmost item of this shelf: jump cleanly to the Sidebar.
+            return best_matching(cur, candidates, dx, dy, |c| {
+                c.zone == Zone::Sidebar && on_screen(c, win_w, win_h)
+            })
+            .map(|(c, s)| (c, "shelf->sidebar", s));
+        }
+    }
+
+    // Moving vertically (`dx == 0, dy != 0`) between rows on a page with horizontal shelves:
+    // pick the closest row in `y` without penalizing horizontal offset, so short rows
+    // (like a 1-2 item Continue Watching shelf) are never skipped in favor of a farther row.
+    if dx == 0 && dy != 0 && cur.zone == Zone::Content {
+        let cur_shelf = if cur.flickables.len() >= 2 { cur.flickables.last() } else { None };
+        let has_shelves = cur_shelf.is_some()
+            || candidates.iter().any(|c| c.zone == Zone::Content && c.flickables.len() >= 2);
+        if has_shelves {
+            let mut best: Option<(&Candidate, f32)> = None;
+            for c in candidates {
+                if c.item == cur.item || c.zone != Zone::Content {
+                    continue;
+                }
+                if let Some(shelf) = cur_shelf {
+                    if c.flickables.last() == Some(shelf) {
+                        continue;
+                    }
+                }
+                let primary = if dy > 0 {
+                    if c.cy <= cur.cy + 4.0 || c.y < cur.y + 2.0 {
+                        continue;
+                    }
+                    c.cy - cur.cy
+                } else {
+                    if c.cy >= cur.cy - 4.0 || c.y + c.h > cur.y + cur.h - 2.0 {
+                        continue;
+                    }
+                    cur.cy - c.cy
+                };
+                // Tiny x tie-breaker only for items on the exact same vertical row (e.g. Hero buttons).
+                let score = primary + 0.01 * (c.cx - cur.cx).abs();
+                if best.is_none_or(|(_, s)| score < s) {
+                    best = Some((c, score));
+                }
+            }
+            if let Some((b, score)) = best {
+                return Some((snap_to_shelf_start(cur, b, candidates, dx, dy), "nearest-row", score));
+            }
+        }
+    }
+
     // 1. Inside a Flickable (shelf or scrolling page), prefer staying inside the innermost
     //    shared Flickable first. That way pressing UP while scrolled down scrolls up to items
     //    above in the same page instead of jumping out to the fixed TopBar Search field, and
